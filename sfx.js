@@ -18,7 +18,21 @@ function ac() {
 }
 export const isMuted = () => muted;
 export function setMuted(m) { muted = m; try { localStorage.setItem('rapdeck-mute', m ? '1' : '0'); } catch (e) {} if (m && ctx) ctx.suspend(); }
-export function unlock() { ac(); }
+// iPhone : sans ça, le son est coupé quand le téléphone est en mode silencieux,
+// et l'audio ne démarre qu'après un vrai geste de l'utilisateur.
+let unlocked = false;
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+export function unlock() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  const c = ac(); if (!c) return;
+  if (!unlocked) {
+    unlocked = true;
+    try { const a = new Audio(SILENT); a.setAttribute('playsinline', ''); a.play().catch(() => {}); } catch (e) {}
+    try { const b = c.createBuffer(1, 1, 22050), s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); } catch (e) {}
+  }
+  if (c.state !== 'running') c.resume();
+}
+['pointerdown', 'touchend', 'click', 'keydown'].forEach(ev => document.addEventListener(ev, unlock, { capture: true, passive: true }));
 
 function tone(f, dur, { type = 'sine', vol = 0.3, at = 0, attack = 0.005, glide = null, filter = null } = {}) {
   const c = ac(); if (!c) return;
