@@ -372,7 +372,7 @@ ${g.phase === 'answer' ? `<span style="text-align:center;font-size:20px;font-wei
     const r = g.rounds[g.i], ans = g.phase === 'answer';
     const visual = g.type === 'bt'
       ? `<div style="align-self:center;width:200px;height:200px;border-radius:12px;overflow:hidden;position:relative;background:var(--s1);display:flex;align-items:center;justify-content:center">${ans ? `<img src="${esc(r.track.cover)}" alt="" style="width:100%;height:100%;object-fit:cover">` : '<span class="pulse" style="font-size:64px">🎧</span>'}</div>`
-      : `<div style="align-self:center;width:220px;height:220px;border-radius:12px;overflow:hidden;background:var(--s1)"><img src="${esc(r.track.cover)}" alt="" class="${ans ? '' : 'unblur'}" style="width:100%;height:100%;object-fit:cover;${ans ? '' : 'filter:blur(26px);transform:scale(1.15)'}"></div>`;
+      : `<div style="align-self:center;width:220px;height:220px;border-radius:12px;overflow:hidden;background:var(--s1)"><img src="${esc(r.track.cover)}" alt="" class="${ans ? '' : 'unblur'}" style="width:100%;height:100%;object-fit:cover;${ans ? '' : 'filter:blur(12px);transform:scale(1.06)'}"></div>`;
     const choices = r.choices.map(c => {
       let st = '';
       if (ans) st = c === r.answer ? 'background:#fff;color:#121212' : c === g.choice ? 'background:var(--red);color:#fff' : 'opacity:.5';
