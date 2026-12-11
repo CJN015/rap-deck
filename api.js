@@ -6,6 +6,7 @@ export const DEMO = !cfg.supabaseUrl || !cfg.supabaseKey;
 
 const ERR = {
   deja_ouvert: "Tu as déjà ouvert ton booster du jour.",
+  deja_recu: "Tu as déjà reçu ton pack de bienvenue.",
   pas_de_bonus: "Tu n'as pas de booster bonus.",
   pas_assez_de_points: "Il te faut 100 points.",
   non_connecte: "Tu n'es plus connecté.",
@@ -87,13 +88,18 @@ function demoApi() {
       return wait([{ id: 'demo', pseudo: p.pseudo, record: p.record, streak: (p.last_daily === today || p.last_daily === prevDay(today)) ? p.streak : 0, cards: n.length, top_cards: top }]);
     },
     async playerCards() { return wait(Object.entries(mem.coll).map(([k, v]) => ({ card_num: k, qty: v.qty }))); },
-    async signUp(pseudo) { mem = { logged: true, profile: { pseudo: pseudo.trim(), points: 100, streak: 0, last_daily: null, bonus_boosters: 0, record: 1 }, coll: {}, run: null }; save(); },
+    async signUp(pseudo) { mem = { logged: true, profile: { pseudo: pseudo.trim(), welcome_done: false, points: 100, streak: 0, last_daily: null, bonus_boosters: 0, record: 1 }, coll: {}, run: null }; save(); },
     async signIn(pseudo) { if (!mem) return this.signUp(pseudo); mem.logged = true; save(); },
     async signOut() { if (mem) { mem.logged = false; save(); } },
     async load() { return wait({ profile: { ...mem.profile }, rows: Object.entries(mem.coll).map(([k, v]) => ({ card_num: k, qty: v.qty, last_at: v.last })) }); },
     async openBooster(kind) {
       const p = mem.profile, today = parisDay(); let won = false;
-      if (kind === 'daily') {
+      let picks = null;
+      if (kind === 'welcome') {
+        if (p.welcome_done) throw new Error('deja_recu');
+        p.welcome_done = true;
+        picks = CARDS.filter(c => c.r === 'C').sort((x, y) => (mem.coll[x.num] ? 1 : 0) - (mem.coll[y.num] ? 1 : 0) || Math.random() - 0.5).slice(0, 5).map(c => c.num);
+      } else if (kind === 'daily') {
         if (p.last_daily === today) throw new Error('deja_ouvert');
         p.streak = p.last_daily === prevDay(today) ? p.streak + 1 : 1;
         if (p.streak % 7 === 0) { p.bonus_boosters++; won = true; }
@@ -102,7 +108,7 @@ function demoApi() {
       else { if (p.points < 100) throw new Error('pas_assez_de_points'); p.points -= 100; }
       const cartes = [];
       for (let i = 1; i <= 5; i++) {
-        const n = draw(i === 5); const e = mem.coll[n] || { qty: 0 };
+        const n = picks ? picks[i - 1] : draw(i === 5); const e = mem.coll[n] || { qty: 0 };
         e.qty++; e.last = new Date().toISOString(); mem.coll[n] = e;
         cartes.push({ num: n, nouvelle: e.qty === 1 });
       }

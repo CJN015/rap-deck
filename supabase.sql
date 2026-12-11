@@ -137,7 +137,8 @@ begin
 end $$;
 revoke all on function public._draw(boolean) from public, anon, authenticated;
 
--- 8. Ouvrir un booster : 'daily' (gratuit, 1/jour), 'bonus' (série de 7 jours), 'buy' (100 pts)
+-- 8. Ouvrir un booster : 'welcome' (pack de bienvenue, 1 fois), 'daily' (gratuit, 1/jour), 'bonus' (série de 7 jours), 'buy' (100 pts)
+alter table public.profiles add column if not exists welcome_done boolean not null default false;
 create or replace function public.open_booster(kind text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
@@ -145,11 +146,21 @@ declare
   p public.profiles;
   today date := (now() at time zone 'Europe/Paris')::date;
   res jsonb := '[]'::jsonb;
+  picks text[];
   n text; i int; q int; won boolean := false;
 begin
   if uid is null then raise exception 'non_connecte'; end if;
   select * into p from public.profiles where id = uid for update;
-  if kind = 'daily' then
+  if kind = 'welcome' then
+    if p.welcome_done then raise exception 'deja_recu'; end if;
+    p.welcome_done := true;
+    -- 5 Communes différentes, en priorité celles que le joueur n'a pas encore
+    select array_agg(num) into picks from (
+      select k.num from public.cards k
+      where k.rarity = 'C'
+      order by (exists (select 1 from public.collection c where c.user_id = uid and c.card_num = k.num)), random()
+      limit 5) x;
+  elsif kind = 'daily' then
     if p.last_daily = today then raise exception 'deja_ouvert'; end if;
     p.streak := case when p.last_daily = today - 1 then p.streak + 1 else 1 end;
     if p.streak % 7 = 0 then p.bonus_boosters := p.bonus_boosters + 1; won := true; end if;
@@ -164,9 +175,9 @@ begin
     raise exception 'type_inconnu';
   end if;
   update public.profiles set streak = p.streak, bonus_boosters = p.bonus_boosters,
-    last_daily = p.last_daily, points = p.points where id = uid;
+    last_daily = p.last_daily, points = p.points, welcome_done = p.welcome_done where id = uid;
   for i in 1..5 loop
-    n := public._draw(i = 5);
+    n := case when picks is not null then picks[i] else public._draw(i = 5) end;
     insert into public.collection (user_id, card_num, qty) values (uid, n, 1)
       on conflict (user_id, card_num) do update set qty = public.collection.qty + 1, last_at = now()
       returning qty into q;
