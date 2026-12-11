@@ -294,3 +294,63 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.leaderboard() from public, anon;
 grant execute on function public.leaderboard() to authenticated;
+
+-- 12. Amis : demandes par pseudo, à accepter
+create table if not exists public.friendships (
+  requester uuid not null references public.profiles on delete cascade,
+  addressee uuid not null references public.profiles on delete cascade,
+  status text not null default 'pending' check (status in ('pending', 'accepted')),
+  created_at timestamptz not null default now(),
+  primary key (requester, addressee),
+  check (requester <> addressee)
+);
+alter table public.friendships enable row level security;
+drop policy if exists "mes amitiés" on public.friendships;
+create policy "mes amitiés" on public.friendships for select using (auth.uid() in (requester, addressee));
+
+create or replace function public.friend_request(target text) returns text
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); other uuid;
+begin
+  if uid is null then raise exception 'non_connecte'; end if;
+  select id into other from public.profiles where lower(pseudo) = lower(trim(target));
+  if other is null then raise exception 'pseudo_introuvable'; end if;
+  if other = uid then raise exception 'soi_meme'; end if;
+  if exists (select 1 from public.friendships where requester = other and addressee = uid) then
+    update public.friendships set status = 'accepted' where requester = other and addressee = uid;
+    return 'accepted';
+  end if;
+  if exists (select 1 from public.friendships where requester = uid and addressee = other) then raise exception 'deja_demande'; end if;
+  insert into public.friendships (requester, addressee) values (uid, other);
+  return 'pending';
+end $$;
+
+create or replace function public.friend_respond(other uuid, accept boolean) returns void
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid();
+begin
+  if accept then
+    update public.friendships set status = 'accepted' where requester = other and addressee = uid and status = 'pending';
+  else
+    delete from public.friendships where requester = other and addressee = uid and status = 'pending';
+  end if;
+end $$;
+
+create or replace function public.friend_remove(other uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid();
+begin
+  delete from public.friendships where (requester = uid and addressee = other) or (requester = other and addressee = uid);
+end $$;
+
+create or replace function public.my_friends() returns table (id uuid, pseudo text, status text, incoming boolean)
+language sql stable security definer set search_path = public as $$
+  select case when f.requester = auth.uid() then f.addressee else f.requester end,
+         p.pseudo, f.status, f.addressee = auth.uid()
+  from public.friendships f
+  join public.profiles p on p.id = case when f.requester = auth.uid() then f.addressee else f.requester end
+  where auth.uid() in (f.requester, f.addressee);
+$$;
+
+revoke all on function public.friend_request(text), public.friend_respond(uuid, boolean), public.friend_remove(uuid), public.my_friends() from public, anon;
+grant execute on function public.friend_request(text), public.friend_respond(uuid, boolean), public.friend_remove(uuid), public.my_friends() to authenticated;

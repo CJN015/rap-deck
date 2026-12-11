@@ -71,17 +71,19 @@ async function refresh() {
   const { profile, rows } = await api.load();
   S.profile = profile;
   S.counts = Object.fromEntries(rows.map(r => [r.card_num, r.qty]));
+  S.friends = await api.friends().catch(() => S.friends || []);
   S.recent = rows.slice().sort((a, b) => (b.last_at || '').localeCompare(a.last_at || '')).slice(0, 3).map(r => r.card_num);
 }
 function toast(msg) { S.toast = { msg, id: Date.now() }; render(); setTimeout(() => { if (S.toast && Date.now() - S.toast.id >= 2100) { S.toast = null; render(); } }, 2200); }
 function go(view) { if (!['bt', 'pf', 'ps'].includes(view)) stopGame(); S.view = view; S.sheet = false; col.detail = null; render(); const sc = $app.querySelector('.scroll'); if (sc) sc.scrollTop = 0; }
 
 // ================= écrans =================
+const pendingIn = () => (S.friends || []).filter(f => f.status === 'pending' && f.incoming).length;
 function nav() {
   const v = S.view, t = (id, icon, label) => `<button data-a="nav" data-v="${id}" class="${v === id ? 'on' : ''}" ${v === id ? 'aria-current="page"' : ''}>${icon}${label}</button>`;
   const gv = ['games', 'run', 'bt', 'pf', 'ps'].includes(v);
   const jeux = `<button data-a="nav" data-v="games" class="${gv ? 'on' : ''}" ${gv ? 'aria-current="page"' : ''}>${IC.run()}Jeux</button>`;
-  return `<nav class="nav">${t('home', IC.home(v === 'home'), 'Accueil')}${jeux}${t('collection', IC.coll(v === 'collection'), 'Collection')}${t('rank', IC.trophy(), 'Classement')}</nav>`;
+  return `<nav class="nav">${t('home', IC.home(v === 'home'), 'Accueil')}${jeux}${t('collection', IC.coll(v === 'collection'), 'Collection')}${t('rank', IC.trophy(), 'Classement' + (pendingIn() ? ' <i class="ndot"></i>' : ''))}</nav>`;
 }
 
 // ---------- connexion ----------
@@ -147,7 +149,7 @@ ${p.bonus_boosters > 0 ? `<div class="tile buyrow" style="background:#3A1410"><s
 }
 function sheet() {
   if (!S.sheet) return '';
-  return `<div class="sheet" data-a="closesheet"><div data-stop="1"><span class="h2">${esc(S.profile.pseudo)}</span><span class="small muted">Record : manche ${S.profile.record} · ${Object.keys(S.counts).length}/51 cartes</span><button class="btn btn-ghost full" data-a="mute">${isMuted() ? 'Son coupé · activer' : 'Son activé · couper'}</button><button class="btn btn-ghost full" data-a="logout">Se déconnecter</button><button class="btn full" style="background:none;color:var(--t2)" data-a="closesheet">Fermer</button></div></div>`;
+  return `<div class="sheet" data-a="closesheet"><div data-stop="1"><span class="h2">${esc(S.profile.pseudo)}</span><span class="small muted">Record : manche ${S.profile.record} · ${Object.keys(S.counts).length}/51 cartes</span><button class="btn btn-ghost full" data-a="nav" data-v="friends">Mes amis${pendingIn() ? ' (' + pendingIn() + ' demande' + (pendingIn() > 1 ? 's' : '') + ')' : ''}</button><button class="btn btn-ghost full" data-a="mute">${isMuted() ? 'Son coupé · activer' : 'Son activé · couper'}</button><button class="btn btn-ghost full" data-a="logout">Se déconnecter</button><button class="btn full" style="background:none;color:var(--t2)" data-a="closesheet">Fermer</button></div></div>`;
 }
 
 // ---------- collection ----------
@@ -188,7 +190,7 @@ function detailOverlay() {
 }
 
 // ---------- classement ----------
-const LB = { tab: 'run', rows: null, err: '', me: null, player: null, cards: null };
+const LB = { scope: 'friends', tab: 'run', rows: null, err: '', me: null, player: null, cards: null };
 const LBTABS = { run: ['Run', 'Record', r => r.record, r => 'manche ' + r.record], coll: ['Collection', 'Cartes', r => r.cards * 1000 + r.top_cards, r => r.cards + '/51'], streak: ['Série', 'Jours', r => r.streak, r => r.streak + ' j'], bt: ['Blind test', 'Score', r => r.bt_best || 0, r => (r.bt_best || 0) + ' pts'], pf: ['Pochette', 'Score', r => r.pf_best || 0, r => (r.pf_best || 0) + ' pts'], ps: ['Plus streamé', 'Série', r => r.ps_best || 0, r => (r.ps_best || 0) + ' d\'affilée'] };
 async function loadLB() {
   LB.err = '';
@@ -203,18 +205,22 @@ function viewRank() {
   if (LB.err) body = `<p class="muted">${esc(LB.err)}</p><button class="btn btn-ghost btn-sm" data-a="lbreload" style="align-self:flex-start">Réessayer</button>`;
   else if (!LB.rows) body = '<p class="muted">Chargement…</p>';
   else {
-    const rows = LB.rows.slice().sort((a, b) => T[2](b) - T[2](a) || a.pseudo.localeCompare(b.pseudo));
+    const fr = new Set((S.friends || []).filter(f => f.status === 'accepted').map(f => f.id));
+    const base = LB.scope === 'friends' ? LB.rows.filter(r => r.id === LB.me || fr.has(r.id)) : LB.rows;
+    let rows = base.slice().sort((a, b) => T[2](b) - T[2](a) || a.pseudo.localeCompare(b.pseudo));
     let rank = 0, prev = null;
     rows.forEach((r, i) => { const v = T[2](r); if (v !== prev) { rank = i + 1; prev = v; } r._rank = rank; });
-    const mine = rows.find(r => r.id === LB.me);
+    const mine = rows.find(r => r.id === LB.me), total = rows.length;
+    if (LB.scope === 'all' && rows.length > 100) rows = rows.slice(0, 100).concat(mine && mine._rank > 100 ? [mine] : []);
     const pod = [rows[1], rows[0], rows[2]].map((r, i) => r ? `<button class="${['p2', 'p1', 'p3'][i]}" data-a="lbplayer" data-v="${r.id}" style="border:0;background:none;color:#fff;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;padding:0"><span class="lbav" style="${r.id === LB.me ? 'background:var(--red)' : ''}">${esc(r.pseudo.charAt(0))}</span><span class="nm">${esc(r.pseudo)}${r.id === LB.me ? ' (toi)' : ''}</span><span class="small muted">${T[3](r)}</span><span class="step" style="height:${[56, 78, 40][i]}px">${r._rank}</span></button>` : '<div></div>').join('');
     const list = rows.slice(3).map(r => `<button class="lbrow ${r.id === LB.me ? 'me' : ''}" data-a="lbplayer" data-v="${r.id}"><span class="lbrank">${r._rank}</span><span class="lbav">${esc(r.pseudo.charAt(0))}</span><span style="flex:1;display:flex;flex-direction:column;min-width:0"><span style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.pseudo)}${r.id === LB.me ? ' (toi)' : ''}</span><span class="small muted">${r.cards}/51 cartes · record manche ${r.record}</span></span><span class="lbval">${LB.tab === 'run' ? r.record : LB.tab === 'coll' ? r.cards : LB.tab === 'streak' ? r.streak : (r[LB.tab + '_best'] || 0)}</span></button>`).join('');
-    body = `${mine ? `<div class="tile between" style="background:rgba(230,51,34,.16)"><span style="font-weight:700">Ta place</span><span style="font-family:Anton,sans-serif;font-size:24px">${mine._rank}<span style="font-size:15px;color:var(--t2)">${mine._rank === 1 ? 'er' : 'e'} / ${rows.length}</span></span></div>` : ''}
+    body = `${mine ? `<div class="tile between" style="background:rgba(230,51,34,.16)"><span style="font-weight:700">Ta place</span><span style="font-family:Anton,sans-serif;font-size:24px">${mine._rank}<span style="font-size:15px;color:var(--t2)">${mine._rank === 1 ? 'er' : 'e'} / ${total}</span></span></div>` : ''}
 <div class="podium">${pod}</div>
-${rows.length > 3 ? `<div style="display:flex;flex-direction:column;gap:2px">${list}</div>` : rows.length < 2 ? '<p class="muted small" style="margin:0;text-align:center">Envoie le lien du site à tes potes pour remplir le classement.</p>' : ''}`;
+${rows.length > 3 ? `<div style="display:flex;flex-direction:column;gap:2px">${list}</div>` : rows.length < 2 ? (LB.scope === 'friends' ? '<div style="text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center"><p class="muted small" style="margin:0">Ajoute tes potes avec leur pseudo pour vous comparer.</p><button class="btn btn-red btn-sm" data-a="nav" data-v="friends">Ajouter des amis</button></div>' : '<p class="muted small" style="margin:0;text-align:center">Envoie le lien du site à tes potes pour remplir le classement.</p>') : ''}`;
   }
   return `<div class="screen"><div class="scroll">
-<div class="between"><h1 class="h1">Classement</h1><span class="pill">${LB.rows ? LB.rows.length + ' joueur' + (LB.rows.length > 1 ? 's' : '') : '…'}</span></div>
+<div class="between"><h1 class="h1">Classement</h1><span class="pill">${LB.rows ? LB.rows.length + ' joueur' + (LB.rows.length > 1 ? 's' : '') + ' au total' : '…'}</span></div>
+<div class="row" style="gap:6px;background:var(--s1);border-radius:999px;padding:4px;align-self:flex-start">${[['friends', 'Amis'], ['all', 'Général']].map(x => `<button class="chip ${LB.scope === x[0] ? 'on' : ''}" style="${LB.scope === x[0] ? '' : 'background:transparent'}" data-a="lbscope" data-v="${x[0]}">${x[1]}</button>`).join('')}<button class="chip" style="background:transparent" data-a="nav" data-v="friends">👥 ${pendingIn() ? '<i class="ndot" style="position:static;display:inline-block;margin-left:2px"></i>' : ''}</button></div>
 <div class="chips">${tabs}</div>${body}</div>${viewPlayer()}</div>`;
 }
 function viewPlayer() {
@@ -226,6 +232,26 @@ function viewPlayer() {
 <div class="between"><div style="display:flex;align-items:center;gap:12px;min-width:0"><span class="lbav" style="width:48px;height:48px;border-radius:50%;background:var(--red);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;text-transform:uppercase">${esc(r.pseudo.charAt(0))}</span><span style="display:flex;flex-direction:column;min-width:0"><span style="font-size:24px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.pseudo)}</span><span class="small muted">${r.cards != null ? r.cards + '/51 cartes · record manche ' + r.record + ' · série ' + r.streak + ' j' : ''}</span></span></div><button class="btn btn-ghost btn-sm" data-a="lbclose">Fermer</button></div>
 ${counts ? `<div class="grid3 wide">${grid}</div>` : '<p class="muted">Chargement…</p>'}
 </div></div>`;
+}
+
+// ---------- amis ----------
+function viewFriends() {
+  const F = S.friends || [];
+  const inc = F.filter(f => f.status === 'pending' && f.incoming), out = F.filter(f => f.status === 'pending' && !f.incoming), acc = F.filter(f => f.status === 'accepted');
+  const row = (f, btns) => `<div class="lbrow" style="cursor:default"><span class="lbav">${esc(f.pseudo.charAt(0))}</span><span style="flex:1;font-weight:800;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.pseudo)}</span>${btns}</div>`;
+  return `<div class="screen"><div class="scroll">
+<div class="between"><h1 class="h1">Amis</h1><button class="btn btn-ghost btn-sm" data-a="nav" data-v="rank">Classement</button></div>
+<div style="display:flex;flex-direction:column;gap:8px"><span class="small muted">Ton pseudo : <b style="color:#fff">${esc(S.profile.pseudo)}</b> · donne-le à tes potes</span>
+<div class="row" style="gap:8px"><input id="fpseudo" class="finput" placeholder="Pseudo de ton pote" maxlength="16" autocomplete="off" autocapitalize="off"><button class="btn btn-red btn-sm" style="height:44px" data-a="fadd">Ajouter</button></div>
+<span class="err" style="min-height:0">${esc(S.ferr || '')}</span></div>
+${inc.length ? `<div style="display:flex;flex-direction:column;gap:2px"><span class="h2" style="margin-bottom:6px">Demandes reçues (${inc.length})</span>${inc.map(f => row(f, `<button class="btn btn-red btn-sm" data-a="faccept" data-v="${f.id}">Accepter</button><button class="btn btn-ghost btn-sm" data-a="frefuse" data-v="${f.id}">Refuser</button>`)).join('')}</div>` : ''}
+<div style="display:flex;flex-direction:column;gap:2px"><span class="h2" style="margin-bottom:6px">Mes amis (${acc.length})</span>${acc.length ? acc.map(f => row(f, `<button class="btn btn-ghost btn-sm" data-a="fsee" data-v="${f.id}">Collection</button><button class="btn btn-sm" style="background:none;color:var(--t3)" data-a="fremove" data-v="${f.id}" aria-label="Retirer ${esc(f.pseudo)}">✕</button>`)).join('') : '<p class="muted small" style="margin:0">Pas encore d\'amis. Ajoute-les avec leur pseudo.</p>'}</div>
+${out.length ? `<div style="display:flex;flex-direction:column;gap:2px"><span class="h2" style="margin-bottom:6px">Demandes envoyées</span>${out.map(f => row(f, `<span class="small muted">En attente</span><button class="btn btn-sm" style="background:none;color:var(--t3)" data-a="fremove" data-v="${f.id}" aria-label="Annuler">✕</button>`)).join('')}</div>` : ''}
+</div></div>`;
+}
+async function friendAction(fn, okMsg) {
+  try { await fn(); S.friends = await api.friends(); S.ferr = ''; if (okMsg) toast(okMsg); else render(); }
+  catch (e) { S.ferr = niceError(e); render(); }
 }
 
 // ---------- mini-jeux (Deezer) ----------
@@ -635,6 +661,7 @@ function render() {
   else if (S.view === 'run') html = viewRun() + nav();
   else if (S.view === 'rank') html = viewRank() + nav();
   else if (S.view === 'games') html = viewGames() + nav();
+  else if (S.view === 'friends') html = viewFriends() + nav();
   else if (['bt', 'pf', 'ps'].includes(S.view)) html = (G ? viewGame() : viewGames()) + nav();
   else if (S.view === 'booster') html = viewBooster();
   if (S.toast) html += `<div class="toast" data-id="${S.toast.id}">${esc(S.toast.msg)}</div>`;
@@ -650,8 +677,14 @@ function render() {
 
 // ================= actions =================
 const A = {
-  nav: (v) => { if (v === 'rank') { LB.player = null; loadLB(); } go(v); },
+  nav: (v) => { if (v === 'rank') { LB.player = null; loadLB(); } if (v === 'friends' || v === 'rank') { S.ferr = ''; api.friends().then(f => { S.friends = f; render(); }).catch(() => {}); } go(v); },
   lbtab: (v) => { LB.tab = v; render(); },
+  lbscope: (v) => { LB.scope = v; render(); },
+  fadd: () => { const v = (document.getElementById('fpseudo') || {}).value || ''; if (!v.trim()) return; friendAction(async () => { const r = await api.friendRequest(v.trim()); S.fmsg = r; }, 'Demande envoyée'); },
+  faccept: (id) => friendAction(() => api.friendRespond(id, true), 'Ami ajouté'),
+  frefuse: (id) => friendAction(() => api.friendRespond(id, false)),
+  fremove: (id) => friendAction(() => api.friendRemove(id)),
+  fsee: (id) => { go('rank'); loadLB().then(() => A.lbplayer(id)); },
   gopen: (v) => openGame(v),
   gstart: () => { const g = G; if (g.type === 'ps') { g.phase = 'q'; render(); } else startRound(); },
   gpick: (v) => answer(v),
@@ -714,6 +747,7 @@ $app.addEventListener('click', (e) => {
   e.preventDefault();
   A[t.dataset.a] && A[t.dataset.a](t.dataset.v);
 });
+$app.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'fpseudo') { e.preventDefault(); A.fadd(); } });
 $app.addEventListener('submit', async (e) => {
   e.preventDefault();
   const pseudo = document.getElementById('pseudo').value.trim(), pw = document.getElementById('pw').value;

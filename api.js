@@ -6,6 +6,9 @@ export const DEMO = !cfg.supabaseUrl || !cfg.supabaseKey;
 
 const ERR = {
   deja_ouvert: "Tu as déjà ouvert ton booster du jour.",
+  pseudo_introuvable: "Aucun joueur avec ce pseudo.",
+  soi_meme: "Tu ne peux pas t'ajouter toi-même.",
+  deja_demande: "Demande déjà envoyée.",
   deja_recu: "Tu as déjà reçu ton pack de bienvenue.",
   pas_de_bonus: "Tu n'as pas de booster bonus.",
   pas_assez_de_points: "Il te faut 100 points.",
@@ -60,6 +63,10 @@ function realApi() {
     startRun: () => rpc('start_run'),
     async me() { await ready; const { data } = await sb.auth.getSession(); return data.session ? data.session.user.id : null; },
     leaderboard: () => rpc('leaderboard'),
+    friends: () => rpc('my_friends'),
+    friendRequest: (target) => rpc('friend_request', { target }),
+    friendRespond: (other, accept) => rpc('friend_respond', { other, accept }),
+    friendRemove: (other) => rpc('friend_remove', { other }),
     submitGame: (game, score, correct) => rpc('submit_minigame', { game, score, correct }),
     async playerCards(id) { await ready; const { data, error } = await sb.from('collection').select('card_num,qty').eq('user_id', id); if (error) throw error; return data; },
     finishRun: (rid, reached, abandoned) => rpc('finish_run', { rid, reached, abandoned: !!abandoned }),
@@ -96,6 +103,10 @@ function demoApi() {
       p.points += gain; p.mg_pts = used + gain; p.mg_pts_day = today; p[key] = Math.max(old, score); save();
       return wait({ gain, capped: gain < pts, best: p[key], new_best: score > old });
     },
+    async friends() { return wait([{ id: 'a', pseudo: 'Nassim94', status: 'accepted', incoming: false }, { id: 'b', pseudo: 'Yanis', status: 'pending', incoming: true }]); },
+    async friendRequest(t) { if (t.toLowerCase() === mem.profile.pseudo.toLowerCase()) throw new Error('soi_meme'); throw new Error('pseudo_introuvable'); },
+    async friendRespond() { return wait(null); },
+    async friendRemove() { return wait(null); },
     async playerCards() { return wait(Object.entries(mem.coll).map(([k, v]) => ({ card_num: k, qty: v.qty }))); },
     async signUp(pseudo) { mem = { logged: true, profile: { pseudo: pseudo.trim(), welcome_done: false, points: 100, streak: 0, last_daily: null, bonus_boosters: 0, record: 1 }, coll: {}, run: null }; save(); },
     async signIn(pseudo) { if (!mem) return this.signUp(pseudo); mem.logged = true; save(); },
