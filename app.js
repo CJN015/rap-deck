@@ -263,12 +263,13 @@ function bindPack() {
 }
 
 // ---------- run ----------
-const BON = { studio: ['Studio', '+0,5 au multiplicateur des combos label'], quartier: ['Le quartier', '+0,5 au multiplicateur des combos département'], producteur: ['Producteur', '+10 à la note de chaque Commune'], manager: ['Manager', '1 relance de plus par manche'], feat: ['Feat surprise', 'Une carte compte pour tous les départements'], disque: ["Disque d'or", '+20 % sur le score total du son'], tete: ["Tête d'affiche", 'La meilleure carte du son compte double'], equipe: ['Grosse équipe', 'Tu joues 4 cartes au lieu de 3'] };
+const BON = { inde: ['Indépendant', '+20 par carte sans département ni label en commun'], studio: ['Studio', '+0,5 au multiplicateur des combos label'], quartier: ['Le quartier', '+0,5 au multiplicateur des combos département'], producteur: ['Producteur', '+10 à la note de chaque Commune'], manager: ['Manager', '1 relance de plus par manche'], feat: ['Feat surprise', 'Une carte compte pour tous les départements'], disque: ["Disque d'or", '+20 % sur le score total du son'], tete: ["Tête d'affiche", 'La meilleure carte du son compte double'], equipe: ['Grosse équipe', 'Tu joues 4 cartes au lieu de 3'] };
 const fr = (n) => String(n).replace('.', ',');
 const target = (m, ev) => Math.round(160 * Math.pow(1.18, m - 1) * (ev && ev.k === 'showcase' ? 0.85 : ev && ev.k === 'public' ? 1.15 : 1));
 // Événements de manche (à partir de la manche 2) : 4 favorables, 4 défavorables
 const EVENTS = {
   soiree: ['Soirée du {dep}', 'Les cartes du {dep} comptent double', true],
+  tournee: ['Tournée en province', 'Les cartes hors Île-de-France comptent ×1,5', true],
   open: ['Open mic', '+15 à la note de chaque Commune', true],
   showcase: ['Petite salle', 'Objectif −15 %', true],
   collab: ['Studio partagé', '+0,5 à tous les multiplicateurs de combo', true],
@@ -287,12 +288,20 @@ function pickEvent(manche, hand) {
   const deps = hand.flatMap(n => BY[n] ? BY[n].dep.split('/') : []);
   return { k, dep: deps.length ? deps[Math.floor(Math.random() * deps.length)] : '93' };
 }
+// Loups solitaires : seuls de leur département dans la série
+const DEPCOUNT = {}; CARDS.forEach(c => c.dep.split('/').forEach(d => { DEPCOUNT[d] = (DEPCOUNT[d] || 0) + 1; }));
+const isLone = (c) => c.dep.split('/').every(d => DEPCOUNT[d] === 1);
+const IDF = ['75', '77', '78', '91', '92', '93', '94', '95'];
+const isProvince = (c) => !c.dep.split('/').some(d => IDF.includes(d));
+const FATIGUE_FROM = 5; // à partir de cette manche, les cartes jouées se reposent une manche
 function calc(cards, bonuses, ev) {
   const has = (b) => bonuses.includes(b), E = (k) => ev && ev.k === k;
   let notes = cards.map(c => {
     let n = c.note + (has('producteur') && c.r === 'C' ? 10 : 0) + (E('open') && c.r === 'C' ? 15 : 0);
     if (E('soiree') && c.dep.split('/').includes(ev.dep)) n *= 2;
-    return n;
+    if (E('tournee') && isProvince(c)) n *= 1.5;
+    if (isLone(c)) n *= 1.5;
+    return Math.round(n);
   });
   const lines = [], pops = [];
   if (E('absent') && notes.length) { const i = notes.indexOf(Math.max(...notes)); lines.push(["Tête d'affiche absente", '−' + notes[i]]); notes = notes.map((n, j) => j === i ? 0 : n); }
@@ -300,6 +309,12 @@ function calc(cards, bonuses, ev) {
   if (has('producteur') && cards.some(c => c.r === 'C')) lines.push(['Producteur · +10 par Commune', 'inclus']);
   if (E('open') && cards.some(c => c.r === 'C')) lines.push(['Open mic · +15 par Commune', 'inclus']);
   if (E('soiree') && cards.some(c => c.dep.split('/').includes(ev.dep))) lines.push(['Soirée du ' + ev.dep + ' · ×2', 'inclus']);
+  if (E('tournee') && cards.some(isProvince)) lines.push(['Tournée en province · ×1,5', 'inclus']);
+  cards.filter(isLone).forEach(c => lines.push(['Loup solitaire · ' + c.name + ' ×1,5', 'inclus']));
+  if (has('inde')) {
+    const solo = cards.filter((c, i) => !cards.some((o, j) => j !== i && (o.label === c.label || o.dep.split('/').some(d => c.dep.split('/').includes(d))))).length;
+    if (solo) { base += solo * 20; lines.push(['Indépendant · ' + solo + ' carte' + (solo > 1 ? 's' : ''), '+' + solo * 20]); }
+  }
   if (has('tete') && cards.length) { const m = Math.max(...notes); base += m; lines.push(["Tête d'affiche · meilleure ×2", '+' + m]); }
   const top = (getter) => { const cnt = {}; cards.forEach(c => getter(c).forEach(v => { cnt[v] = (cnt[v] || 0) + 1; })); let best = '', k = 0; Object.keys(cnt).forEach(x => { if (cnt[x] > k) { k = cnt[x]; best = x; } }); return [best, k]; };
   const mt = (k) => k >= 4 ? 3 : k === 3 ? 2 : k === 2 ? 1.5 : 1;
@@ -316,10 +331,15 @@ function calc(cards, bonuses, ev) {
 }
 function runPtsToday() { const p = S.profile || {}; return p.run_pts_day === parisDay() ? (p.run_pts || 0) : 0; }
 const pool = () => Object.keys(S.counts).map(n => BY[n]);
-function drawHand() { const p = pool().sort(() => Math.random() - 0.5); RUN.hand = p.slice(0, 5).map(c => c.num); RUN.sel = []; }
+function drawHand() {
+  let p = pool();
+  const rest = RUN.rest || [];
+  if (rest.length && p.length - rest.length >= 5) p = p.filter(c => !rest.includes(c.num));
+  p.sort(() => Math.random() - 0.5); RUN.hand = p.slice(0, 5).map(c => c.num); RUN.sel = [];
+}
 function deal() { drawHand(); RUN.ev = pickEvent(RUN.manche, RUN.hand); RUN.rerolls = RUN.ev && RUN.ev.k === 'freestyle' ? 0 : 1 + (RUN.bonuses.includes('manager') ? 1 : 0); }
 function newRun() {
-  RUN = { manche: 1, bonuses: [], phase: 'play', hand: [], sel: [], rerolls: 1, rid: null, last: null, offer: [], over: null };
+  RUN = { rest: [], manche: 1, bonuses: [], phase: 'play', hand: [], sel: [], rerolls: 1, rid: null, last: null, offer: [], over: null };
   deal();
   const me = RUN; api.startRun().then(id => { me.rid = id; }).catch(() => {});
 }
@@ -336,9 +356,10 @@ function viewRun() {
 <div style="display:flex;gap:6px;flex-wrap:wrap;min-height:28px">${R.bonuses.length ? R.bonuses.map(k => `<span style="font-size:12px;font-weight:600;background:var(--s2);padding:6px 11px;border-radius:999px">${BON[k][0]}</span>`).join('') : '<span class="muted" style="font-size:12px;padding:6px 0">Aucun bonus pour l\'instant</span>'}</div>${R.ev && R.phase !== 'over' ? `<div style="display:flex;align-items:center;gap:10px;border-radius:8px;padding:9px 12px;background:${EVENTS[R.ev.k][2] ? 'rgba(255,255,255,.08)' : 'rgba(230,51,34,.18)'}"><span style="font-size:11px;font-weight:800;letter-spacing:.5px;color:${EVENTS[R.ev.k][2] ? '#fff' : 'var(--red2)'}">ÉVÉNEMENT</span><span style="display:flex;flex-direction:column"><span style="font-size:14px;font-weight:800">${esc(evName(R.ev))}</span><span class="small muted">${esc(evDesc(R.ev))}</span></span></div>` : ''}</div>${S.quit ? `<div class="sheet" data-a="quitno"><div data-stop="1"><span class="h2">Abandonner le run ?</span><span class="small muted">Tu gardes les points des manches déjà gagnées (${(R.manche - 1) * 10} pts, dans la limite de 100 par jour).</span><button class="btn btn-red full" data-a="quityes">Abandonner</button><button class="btn btn-ghost full" data-a="quitno">Continuer le run</button></div></div>` : ''}`;
   let body = '';
   if (R.phase === 'play') {
-    const hand = R.hand.map(n => { const c = BY[n], t = TH[c.r], on = R.sel.includes(n); return `<button class="hcard ${on ? 'on' : ''}" data-a="pick" data-v="${n}" aria-pressed="${on}" style="background:${t.mini}" aria-label="${esc(c.name)}, note ${c.note}, ${esc(c.dep)}">${sil(116, t.silM, 'left:-6px;top:22px')}<div style="position:relative" class="between"><span style="font-family:Anton,sans-serif;font-size:20px;line-height:1;color:${t.accent}">${c.note}</span>${on ? IC.tick : ''}</div><div style="position:relative;display:flex;flex-direction:column;gap:1px;background:linear-gradient(to bottom,rgba(18,18,18,0),rgba(18,18,18,.92) 28%);margin:0 -8px -8px;padding:14px 8px 7px"><span style="font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span><span style="font-size:11px;color:#B3B3B3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.dep)} · ${esc(c.label)}</span></div></button>`; }).join('');
+    const hand = R.hand.map(n => { const c = BY[n], t = TH[c.r], on = R.sel.includes(n); return `<button class="hcard ${on ? 'on' : ''}" data-a="pick" data-v="${n}" aria-pressed="${on}" style="background:${t.mini}" aria-label="${esc(c.name)}, note ${c.note}, ${esc(c.dep)}">${sil(116, t.silM, 'left:-6px;top:22px')}<div style="position:relative" class="between"><span style="display:flex;flex-direction:column;gap:3px;align-items:flex-start"><span style="font-family:Anton,sans-serif;font-size:20px;line-height:1;color:${t.accent}">${c.note}</span>${isLone(c) ? '<span style="font-size:9px;font-weight:800;letter-spacing:.5px;background:#fff;color:#121212;padding:2px 5px;border-radius:999px">SOLO ×1,5</span>' : ''}</span>${on ? IC.tick : ''}</div><div style="position:relative;display:flex;flex-direction:column;gap:1px;background:linear-gradient(to bottom,rgba(18,18,18,0),rgba(18,18,18,.92) 28%);margin:0 -8px -8px;padding:14px 8px 7px"><span style="font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span><span style="font-size:11px;color:#B3B3B3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.dep)} · ${esc(c.label)}</span></div></button>`; }).join('');
     const ready = R.sel.length === maxSel;
     body = `<div class="scroll" style="padding-top:6px;gap:12px">
+${R.rest && R.rest.length && R.manche >= FATIGUE_FROM ? `<p class="small muted" style="margin:0">Fatigue : ${R.rest.map(n => esc(BY[n].name)).join(', ')} se repose${R.rest.length > 1 ? 'nt' : ''} cette manche.</p>` : R.manche === FATIGUE_FROM - 1 ? '<p class="small muted" style="margin:0">À partir de la manche ' + FATIGUE_FROM + ', les cartes jouées se reposent une manche.</p>' : ''}
 <div class="between" style="align-items:baseline"><span style="font-size:18px;font-weight:700">Ta main</span><span class="small muted">${R.sel.length} / ${maxSel} choisies</span></div>
 <div class="hand">${hand}</div>
 <div><div class="line"><span class="muted">Notes des cartes</span><span style="font-weight:700">${live.base}</span></div>${live.lines.map(l => `<div class="line pop"><span>${esc(l[0])}</span><b>${l[1]}</b></div>`).join('')}${live.lines.length ? '' : '<p class="muted small" style="margin:8px 0 0">Même département ou même label : multiplicateur.</p>'}</div>
@@ -443,11 +464,11 @@ const A = {
   after: () => {
     const R = RUN;
     if (!R.last.won) return finishRun();
-    if (R.bonuses.length >= 5) { R.manche++; R.phase = 'play'; deal(); return render(); }
+    if (R.bonuses.length >= 5) { R.manche++; R.rest = R.manche >= FATIGUE_FROM ? R.last.cards.slice() : []; R.phase = 'play'; deal(); return render(); }
     R.offer = Object.keys(BON).filter(k => !R.bonuses.includes(k)).sort(() => Math.random() - 0.5).slice(0, 3);
     R.phase = 'bonus'; render();
   },
-  bonus: (k) => { const R = RUN; R.bonuses.push(k); R.manche++; R.phase = 'play'; deal(); render(); },
+  bonus: (k) => { const R = RUN; R.bonuses.push(k); R.manche++; R.rest = R.manche >= FATIGUE_FROM ? R.last.cards.slice() : []; R.phase = 'play'; deal(); render(); },
   newrun: () => { newRun(); render(); },
   quit: () => { S.quit = true; render(); },
   quitno: () => { S.quit = false; render(); },
