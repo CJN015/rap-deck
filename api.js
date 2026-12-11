@@ -60,6 +60,7 @@ function realApi() {
     startRun: () => rpc('start_run'),
     async me() { await ready; const { data } = await sb.auth.getSession(); return data.session ? data.session.user.id : null; },
     leaderboard: () => rpc('leaderboard'),
+    submitGame: (game, score, correct) => rpc('submit_minigame', { game, score, correct }),
     async playerCards(id) { await ready; const { data, error } = await sb.from('collection').select('card_num,qty').eq('user_id', id); if (error) throw error; return data; },
     finishRun: (rid, reached, abandoned) => rpc('finish_run', { rid, reached, abandoned: !!abandoned }),
   };
@@ -85,7 +86,15 @@ function demoApi() {
     async leaderboard() {
       const p = mem.profile, today = parisDay(), n = Object.keys(mem.coll);
       const top = n.filter(k => ['E', 'L', 'S'].includes(CARDS.find(c => c.num === k).r)).length;
-      return wait([{ id: 'demo', pseudo: p.pseudo, record: p.record, streak: (p.last_daily === today || p.last_daily === prevDay(today)) ? p.streak : 0, cards: n.length, top_cards: top }]);
+      return wait([{ id: 'demo', pseudo: p.pseudo, record: p.record, streak: (p.last_daily === today || p.last_daily === prevDay(today)) ? p.streak : 0, cards: n.length, top_cards: top, bt_best: p.bt_best || 0, pf_best: p.pf_best || 0, ps_best: p.ps_best || 0 }]);
+    },
+    async submitGame(game, score, correct) {
+      const p = mem.profile, today = parisDay();
+      if (game === 'ps') correct = score;
+      const pts = game === 'ps' ? score * 2 : correct * 5, used = p.mg_pts_day === today ? (p.mg_pts || 0) : 0;
+      const gain = Math.min(pts, Math.max(0, 50 - used)), key = game + '_best', old = p[key] || 0;
+      p.points += gain; p.mg_pts = used + gain; p.mg_pts_day = today; p[key] = Math.max(old, score); save();
+      return wait({ gain, capped: gain < pts, best: p[key], new_best: score > old });
     },
     async playerCards() { return wait(Object.entries(mem.coll).map(([k, v]) => ({ card_num: k, qty: v.qty }))); },
     async signUp(pseudo) { mem = { logged: true, profile: { pseudo: pseudo.trim(), welcome_done: false, points: 100, streak: 0, last_daily: null, bonus_boosters: 0, record: 1 }, coll: {}, run: null }; save(); },

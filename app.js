@@ -2,6 +2,7 @@
 import { CARDS } from './cards.js';
 import { api, DEMO, niceError, parisDay, prevDay } from './api.js';
 import { sfx, isMuted, setMuted, unlock } from './sfx.js';
+import { ARTISTS, loadPool, shuffle } from './deezer.js';
 
 const $app = document.getElementById('app');
 const BY = Object.fromEntries(CARDS.map(c => [c.num, c]));
@@ -73,12 +74,14 @@ async function refresh() {
   S.recent = rows.slice().sort((a, b) => (b.last_at || '').localeCompare(a.last_at || '')).slice(0, 3).map(r => r.card_num);
 }
 function toast(msg) { S.toast = { msg, id: Date.now() }; render(); setTimeout(() => { if (S.toast && Date.now() - S.toast.id >= 2100) { S.toast = null; render(); } }, 2200); }
-function go(view) { S.view = view; S.sheet = false; col.detail = null; render(); const sc = $app.querySelector('.scroll'); if (sc) sc.scrollTop = 0; }
+function go(view) { if (!['bt', 'pf', 'ps'].includes(view)) stopGame(); S.view = view; S.sheet = false; col.detail = null; render(); const sc = $app.querySelector('.scroll'); if (sc) sc.scrollTop = 0; }
 
 // ================= écrans =================
 function nav() {
   const v = S.view, t = (id, icon, label) => `<button data-a="nav" data-v="${id}" class="${v === id ? 'on' : ''}" ${v === id ? 'aria-current="page"' : ''}>${icon}${label}</button>`;
-  return `<nav class="nav">${t('home', IC.home(v === 'home'), 'Accueil')}${t('run', IC.run(), 'Run')}${t('collection', IC.coll(v === 'collection'), 'Collection')}${t('rank', IC.trophy(), 'Classement')}</nav>`;
+  const gv = ['games', 'run', 'bt', 'pf', 'ps'].includes(v);
+  const jeux = `<button data-a="nav" data-v="games" class="${gv ? 'on' : ''}" ${gv ? 'aria-current="page"' : ''}>${IC.run()}Jeux</button>`;
+  return `<nav class="nav">${t('home', IC.home(v === 'home'), 'Accueil')}${jeux}${t('collection', IC.coll(v === 'collection'), 'Collection')}${t('rank', IC.trophy(), 'Classement')}</nav>`;
 }
 
 // ---------- connexion ----------
@@ -135,7 +138,7 @@ ${p.welcome_done === false ? `<div class="hero" style="background:linear-gradien
 ${p.bonus_boosters > 0 ? `<div class="tile buyrow" style="background:#3A1410"><span class="packicon" aria-hidden="true"></span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:700">Booster bonus${p.bonus_boosters > 1 ? ' ×' + p.bonus_boosters : ''}</span><span class="small muted">Gagné grâce à ta série de 7 jours</span></span><button class="btn btn-red btn-sm" data-a="open" data-v="bonus">Ouvrir</button></div>` : ''}
 <div style="display:flex;flex-direction:column;gap:10px"><div class="between" style="align-items:baseline"><span class="h2">Série de ${streak} jour${streak > 1 ? 's' : ''}</span><span class="small muted">${streakTxt}</span></div><div class="days">${days}</div></div>
 <div class="grid2">
-<button class="tile gtile" data-a="nav" data-v="run"><span class="playc">${IC.play}</span><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:17px;font-weight:800">Run</span><span class="small muted">Record : manche ${p.record}</span><span class="small muted">${runPtsToday()}/100 pts aujourd'hui</span></span></button>
+<button class="tile gtile" data-a="nav" data-v="games"><span class="playc">${IC.play}</span><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:17px;font-weight:800">Jeux</span><span class="small muted">Record : manche ${p.record}</span><span class="small muted">${runPtsToday()}/100 pts aujourd'hui</span></span></button>
 <button class="tile gtile" data-a="nav" data-v="collection"><span style="font-family:Anton,sans-serif;font-size:30px;line-height:40px">${owned}<span style="font-size:18px;color:#6A6A6A">/51</span></span><span style="display:flex;flex-direction:column;gap:6px;width:100%"><span style="font-size:17px;font-weight:800">Collection</span><span class="bar" style="height:4px"><i style="width:${Math.round(owned / 51 * 100)}%"></i></span></span></button>
 </div>
 <div class="tile buyrow"><span class="packicon" aria-hidden="true"></span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:700">Booster supplémentaire</span><span class="small muted">100 pts · 5 cartes</span></span><button class="btn btn-sm ${p.points >= 100 ? 'btn-red' : 'btn-off'}" data-a="open" data-v="buy" ${p.points >= 100 ? '' : 'disabled'}>Acheter</button></div>
@@ -186,7 +189,7 @@ function detailOverlay() {
 
 // ---------- classement ----------
 const LB = { tab: 'run', rows: null, err: '', me: null, player: null, cards: null };
-const LBTABS = { run: ['Run', 'Record', r => r.record, r => 'manche ' + r.record], coll: ['Collection', 'Cartes', r => r.cards * 1000 + r.top_cards, r => r.cards + '/51'], streak: ['Série', 'Jours', r => r.streak, r => r.streak + ' j'] };
+const LBTABS = { run: ['Run', 'Record', r => r.record, r => 'manche ' + r.record], coll: ['Collection', 'Cartes', r => r.cards * 1000 + r.top_cards, r => r.cards + '/51'], streak: ['Série', 'Jours', r => r.streak, r => r.streak + ' j'], bt: ['Blind test', 'Score', r => r.bt_best || 0, r => (r.bt_best || 0) + ' pts'], pf: ['Pochette', 'Score', r => r.pf_best || 0, r => (r.pf_best || 0) + ' pts'], ps: ['Plus streamé', 'Série', r => r.ps_best || 0, r => (r.ps_best || 0) + ' d\'affilée'] };
 async function loadLB() {
   LB.err = '';
   try { const [rows, me] = await Promise.all([api.leaderboard(), api.me()]); LB.rows = rows; LB.me = me; }
@@ -205,7 +208,7 @@ function viewRank() {
     rows.forEach((r, i) => { const v = T[2](r); if (v !== prev) { rank = i + 1; prev = v; } r._rank = rank; });
     const mine = rows.find(r => r.id === LB.me);
     const pod = [rows[1], rows[0], rows[2]].map((r, i) => r ? `<button class="${['p2', 'p1', 'p3'][i]}" data-a="lbplayer" data-v="${r.id}" style="border:0;background:none;color:#fff;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;padding:0"><span class="lbav" style="${r.id === LB.me ? 'background:var(--red)' : ''}">${esc(r.pseudo.charAt(0))}</span><span class="nm">${esc(r.pseudo)}${r.id === LB.me ? ' (toi)' : ''}</span><span class="small muted">${T[3](r)}</span><span class="step" style="height:${[56, 78, 40][i]}px">${r._rank}</span></button>` : '<div></div>').join('');
-    const list = rows.slice(3).map(r => `<button class="lbrow ${r.id === LB.me ? 'me' : ''}" data-a="lbplayer" data-v="${r.id}"><span class="lbrank">${r._rank}</span><span class="lbav">${esc(r.pseudo.charAt(0))}</span><span style="flex:1;display:flex;flex-direction:column;min-width:0"><span style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.pseudo)}${r.id === LB.me ? ' (toi)' : ''}</span><span class="small muted">${r.cards}/51 cartes · record manche ${r.record}</span></span><span class="lbval">${LB.tab === 'run' ? r.record : LB.tab === 'coll' ? r.cards : r.streak}</span></button>`).join('');
+    const list = rows.slice(3).map(r => `<button class="lbrow ${r.id === LB.me ? 'me' : ''}" data-a="lbplayer" data-v="${r.id}"><span class="lbrank">${r._rank}</span><span class="lbav">${esc(r.pseudo.charAt(0))}</span><span style="flex:1;display:flex;flex-direction:column;min-width:0"><span style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.pseudo)}${r.id === LB.me ? ' (toi)' : ''}</span><span class="small muted">${r.cards}/51 cartes · record manche ${r.record}</span></span><span class="lbval">${LB.tab === 'run' ? r.record : LB.tab === 'coll' ? r.cards : LB.tab === 'streak' ? r.streak : (r[LB.tab + '_best'] || 0)}</span></button>`).join('');
     body = `${mine ? `<div class="tile between" style="background:rgba(230,51,34,.16)"><span style="font-weight:700">Ta place</span><span style="font-family:Anton,sans-serif;font-size:24px">${mine._rank}<span style="font-size:15px;color:var(--t2)">${mine._rank === 1 ? 'er' : 'e'} / ${rows.length}</span></span></div>` : ''}
 <div class="podium">${pod}</div>
 ${rows.length > 3 ? `<div style="display:flex;flex-direction:column;gap:2px">${list}</div>` : rows.length < 2 ? '<p class="muted small" style="margin:0;text-align:center">Envoie le lien du site à tes potes pour remplir le classement.</p>' : ''}`;
@@ -223,6 +226,166 @@ function viewPlayer() {
 <div class="between"><div style="display:flex;align-items:center;gap:12px;min-width:0"><span class="lbav" style="width:48px;height:48px;border-radius:50%;background:var(--red);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;text-transform:uppercase">${esc(r.pseudo.charAt(0))}</span><span style="display:flex;flex-direction:column;min-width:0"><span style="font-size:24px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.pseudo)}</span><span class="small muted">${r.cards != null ? r.cards + '/51 cartes · record manche ' + r.record + ' · série ' + r.streak + ' j' : ''}</span></span></div><button class="btn btn-ghost btn-sm" data-a="lbclose">Fermer</button></div>
 ${counts ? `<div class="grid3 wide">${grid}</div>` : '<p class="muted">Chargement…</p>'}
 </div></div>`;
+}
+
+// ---------- mini-jeux (Deezer) ----------
+const GAMES = {
+  bt: { name: 'Blind test', desc: '15 secondes d\'un son : trouve le rappeur parmi 4.', icon: '🎧' },
+  pf: { name: 'Pochette floue', desc: 'La pochette se dévoile : trouve le bon titre parmi 4.', icon: '💿' },
+  ps: { name: 'Le plus streamé', desc: 'Deux sons : lequel est le plus populaire ? Enchaîne.', icon: '📈' },
+};
+let G = null;
+const audio = new Audio(); audio.preload = 'auto'; try { audio.setAttribute('playsinline', ''); } catch (e) {}
+function stopGame() { if (G) { clearInterval(G.timer); G.timer = null; } try { audio.pause(); } catch (e) {} }
+function mgToday() { const p = S.profile || {}; return p.mg_pts_day === parisDay() ? (p.mg_pts || 0) : 0; }
+function viewGames() {
+  const p = S.profile;
+  const tile = (id, title, sub, best) => `<button class="tile gtile" style="flex-direction:row;align-items:center;gap:14px" data-a="${id === 'run' ? 'nav' : 'gopen'}" data-v="${id}"><span class="playc" style="flex:none;width:48px;height:48px;font-size:22px">${id === 'run' ? IC.play : GAMES[id].icon}</span><span style="flex:1;display:flex;flex-direction:column;gap:3px;min-width:0"><span style="font-size:17px;font-weight:800">${title}</span><span class="small muted">${sub}</span></span><span style="text-align:right;display:flex;flex-direction:column"><span class="small muted">Record</span><span style="font-family:Anton,sans-serif;font-size:20px">${best}</span></span></button>`;
+  return `<div class="screen"><div class="scroll">
+<div class="between"><h1 class="h1">Jeux</h1><span class="pill">${p.points} pts</span></div>
+${tile('run', 'Run', 'Le mode infini avec tes cartes · ' + runPtsToday() + '/100 pts aujourd\'hui', 'M' + p.record)}
+<div style="display:flex;flex-direction:column;gap:4px;margin-top:6px"><span class="h2">Mini-jeux rap FR</span><span class="small muted">Plus de 100 rappeurs, extraits officiels Deezer · ${mgToday()}/50 pts aujourd'hui</span></div>
+${tile('bt', GAMES.bt.name, GAMES.bt.desc, p.bt_best || 0)}
+${tile('pf', GAMES.pf.name, GAMES.pf.desc, p.pf_best || 0)}
+${tile('ps', GAMES.ps.name, GAMES.ps.desc, p.ps_best || 0)}
+<p class="small muted" style="margin:0">Mini-jeux : 5 pts par bonne réponse (2 pts par son au Plus streamé), 50 pts max par jour. Extraits et pochettes fournis par Deezer.</p>
+</div></div>`;
+}
+function openGame(type) {
+  stopGame();
+  G = { type, phase: 'loading', i: 0, score: 0, correct: 0, rounds: [], err: '', result: null };
+  const me = G;
+  go(type);
+  loadPool(type === 'ps' ? 14 : 18).then(pool => {
+    if (G !== me) return;
+    me.pool = pool;
+    try { buildRounds(me); me.phase = 'ready'; } catch (e) { me.phase = 'error'; me.err = e.message; }
+    render();
+  }).catch(e => { if (G !== me) return; me.phase = 'error'; me.err = e.message; render(); });
+}
+function buildRounds(g) {
+  const names = Object.keys(g.pool);
+  if (g.type === 'bt') {
+    if (names.length < 6) throw new Error('Pas assez de sons trouvés, réessaie.');
+    g.rounds = shuffle(names).slice(0, 10).map(a => {
+      const t = shuffle(g.pool[a])[0];
+      return { track: t, answer: a, choices: shuffle([a].concat(shuffle(ARTISTS.filter(x => x !== a)).slice(0, 3))) };
+    });
+  } else if (g.type === 'pf') {
+    const albums = [];
+    names.forEach(a => { const seen = new Set(); g.pool[a].forEach(t => { if (t.cover && !seen.has(t.album)) { seen.add(t.album); albums.push(t); } }); });
+    if (albums.length < 12) throw new Error('Pas assez de pochettes trouvées, réessaie.');
+    g.rounds = shuffle(names).slice(0, 10).map(a => {
+      const mine = albums.filter(t => t.artist === a); if (!mine.length) return null;
+      const t = shuffle(mine)[0];
+      const others = shuffle(albums.filter(x => x.artist !== a && x.album.toLowerCase() !== t.album.toLowerCase())).map(x => x.album).filter((v, i, arr) => arr.indexOf(v) === i).slice(0, 3);
+      return { track: t, answer: t.album, choices: shuffle([t.album].concat(others)) };
+    }).filter(Boolean);
+  } else {
+    g.tracks = shuffle([].concat(...names.map(a => g.pool[a])).filter(t => t.rank > 0));
+    if (g.tracks.length < 20) throw new Error('Pas assez de sons trouvés, réessaie.');
+    g.a = g.tracks.pop(); g.b = nextRival(g);
+  }
+}
+function nextRival(g) {
+  for (let k = 0; k < g.tracks.length; k++) {
+    const t = g.tracks[g.tracks.length - 1 - k];
+    const ratio = Math.max(t.rank, g.a.rank) / Math.max(1, Math.min(t.rank, g.a.rank));
+    if (t.id !== g.a.id && ratio > 1.15) { g.tracks.splice(g.tracks.length - 1 - k, 1); return t; }
+  }
+  return g.tracks.pop();
+}
+const ROUND_S = 15;
+function startRound() {
+  const g = G; g.phase = 'q'; g.choice = null; g.t0 = Date.now();
+  const r = g.rounds[g.i];
+  if (g.type === 'bt') { try { audio.src = r.track.preview; audio.currentTime = 0; audio.volume = isMuted() ? 0 : 1; const pl = audio.play(); if (pl) pl.catch(() => {}); } catch (e) {} }
+  render();
+  clearInterval(g.timer);
+  g.timer = setInterval(() => {
+    const left = Math.max(0, ROUND_S - (Date.now() - g.t0) / 1000);
+    const bar = document.getElementById('gbar'); if (bar) bar.style.width = (left / ROUND_S * 100) + '%';
+    const sec = document.getElementById('gsec'); if (sec) sec.textContent = Math.ceil(left) + ' s';
+    if (left <= 0) answer(null);
+  }, 100);
+}
+function answer(choice) {
+  const g = G; if (!g || g.phase !== 'q') return;
+  clearInterval(g.timer); g.timer = null;
+  const r = g.rounds[g.i], left = Math.max(0, ROUND_S - (Date.now() - g.t0) / 1000);
+  g.choice = choice; g.phase = 'answer';
+  if (choice === r.answer) { g.correct++; const pts = 100 + Math.round(100 * left / ROUND_S); g.score += pts; g.last = pts; sfx.bonus(); }
+  else { g.last = 0; sfx.error(); }
+  render();
+}
+function nextRound() {
+  const g = G; g.i++;
+  if (g.i >= g.rounds.length) return endGame();
+  startRound();
+}
+function pickStream(side) {
+  const g = G; if (g.phase !== 'q') return;
+  const pick = side === 'a' ? g.a : g.b, other = side === 'a' ? g.b : g.a;
+  g.phase = 'answer'; g.choice = side;
+  g.ok = pick.rank >= other.rank;
+  if (g.ok) { g.score++; sfx.bonus(); } else sfx.error();
+  render();
+}
+function nextStream() {
+  const g = G;
+  if (!g.ok || !g.tracks.length) return endGame();
+  g.a = g.b; g.b = nextRival(g); g.phase = 'q'; g.choice = null; render();
+}
+function endGame() {
+  const g = G; stopGame(); g.phase = 'end'; g.result = null; render();
+  api.submitGame(g.type, g.score, g.type === 'ps' ? g.score : g.correct)
+    .then(async res => { await refresh().catch(() => {}); if (G === g) { g.result = res; if (res.new_best) sfx.win(true); render(); } })
+    .catch(e => { if (G === g) { g.result = { error: niceError(e) }; render(); } });
+}
+const fmtRank = (n) => n.toLocaleString('fr-FR');
+function viewGame() {
+  const g = G, meta = GAMES[g.type];
+  const head = `<div class="between"><button class="btn btn-ghost btn-sm" data-a="gquit">← Jeux</button><span class="pill">${g.type === 'ps' ? 'Série : ' + g.score : (g.rounds.length ? Math.min(g.i + 1, g.rounds.length) + ' / ' + g.rounds.length + ' · ' + g.score + ' pts' : meta.name)}</span></div>`;
+  let body = '';
+  if (g.phase === 'loading') body = `<div style="margin:auto;text-align:center"><span class="h2">${meta.name}</span><p class="muted pulse">Chargement des sons…</p></div>`;
+  else if (g.phase === 'error') body = `<div style="margin:auto;text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center"><span class="h2">Oups</span><p class="muted" style="max-width:280px">${esc(g.err)}</p><button class="btn btn-red" data-a="gopen" data-v="${g.type}">Réessayer</button></div>`;
+  else if (g.phase === 'ready') body = `<div style="margin:auto;text-align:center;display:flex;flex-direction:column;gap:14px;align-items:center"><span style="font-size:56px">${meta.icon}</span><span class="h1">${meta.name}</span><p class="muted" style="max-width:290px;margin:0">${meta.desc}${g.type === 'ps' ? '' : ' 10 manches, 15 secondes chacune : plus tu réponds vite, plus tu marques.'}</p>${g.type === 'bt' ? '<p class="small muted" style="margin:0">Monte le son 🔊</p>' : ''}<button class="btn btn-red" style="min-width:200px" data-a="gstart">C'est parti</button></div>`;
+  else if (g.phase === 'end') {
+    const r = g.result;
+    body = `<div style="margin:auto;text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center;width:100%">
+<span style="font-size:14px;font-weight:700;color:var(--red2)">Partie terminée</span>
+<span class="bigscore">${g.score}</span><span class="muted">${g.type === 'ps' ? 'son' + (g.score > 1 ? 's' : '') + ' d\'affilée' : 'points · ' + g.correct + '/10 bonnes réponses'}</span>
+${r && r.new_best ? '<span style="font-size:14px;font-weight:800;background:var(--red);padding:6px 14px;border-radius:999px">Nouveau record !</span>' : ''}
+<span style="font-size:18px;font-weight:800;background:var(--s2);padding:8px 16px;border-radius:999px">${!r ? '…' : r.error ? 'Points non enregistrés' : '+' + r.gain + ' pts'}</span>
+${r && r.capped ? '<span class="small muted">Plafond de 50 points par jour atteint pour les mini-jeux.</span>' : ''}${r && r.error ? `<span class="small" style="color:var(--red2)">${esc(r.error)}</span>` : ''}
+<button class="btn btn-red full" style="margin-top:10px" data-a="gopen" data-v="${g.type}">Rejouer</button><button class="btn btn-ghost full" data-a="gquit">Retour aux jeux</button></div>`;
+  } else if (g.type === 'ps') {
+    const card = (t, side) => {
+      const reveal = g.phase === 'answer', win = reveal && (side === 'a' ? g.a.rank >= g.b.rank : g.b.rank >= g.a.rank);
+      return `<button data-a="gstream" data-v="${side}" style="flex:1;min-width:0;border:0;border-radius:10px;overflow:hidden;background:var(--s1);color:#fff;padding:0;text-align:left;display:flex;flex-direction:column;${reveal ? (win ? 'box-shadow:0 0 0 3px #fff' : 'opacity:.55') : ''}">
+<img src="${esc(t.cover)}" alt="" style="width:100%;aspect-ratio:1;object-fit:cover;display:block"><span style="padding:10px;display:flex;flex-direction:column;gap:2px"><b style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.title)}</b><span class="small muted">${esc(t.artist)}</span>${reveal ? `<span style="font-family:Anton,sans-serif;font-size:18px;margin-top:4px">${fmtRank(t.rank)}</span><span style="font-size:10px;color:var(--t3)">score de popularité Deezer</span>` : ''}</span></button>`;
+    };
+    body = `<span class="h2" style="text-align:center">Lequel est le plus streamé ?</span>
+<div style="display:flex;gap:10px;align-items:stretch">${card(g.a, 'a')}<span style="align-self:center;font-family:Anton,sans-serif;color:var(--t3)">VS</span>${card(g.b, 'b')}</div>
+${g.phase === 'answer' ? `<span style="text-align:center;font-size:20px;font-weight:800;color:${g.ok ? '#fff' : 'var(--red2)'}">${g.ok ? 'Bien vu !' : 'Raté…'}</span><button class="btn btn-red full" data-a="gnextps">${g.ok ? 'Son suivant' : 'Voir le résultat'}</button>` : ''}`;
+  } else {
+    const r = g.rounds[g.i], ans = g.phase === 'answer';
+    const visual = g.type === 'bt'
+      ? `<div style="align-self:center;width:200px;height:200px;border-radius:12px;overflow:hidden;position:relative;background:var(--s1);display:flex;align-items:center;justify-content:center">${ans ? `<img src="${esc(r.track.cover)}" alt="" style="width:100%;height:100%;object-fit:cover">` : '<span class="pulse" style="font-size:64px">🎧</span>'}</div>`
+      : `<div style="align-self:center;width:220px;height:220px;border-radius:12px;overflow:hidden;background:var(--s1)"><img src="${esc(r.track.cover)}" alt="" class="${ans ? '' : 'unblur'}" style="width:100%;height:100%;object-fit:cover;${ans ? '' : 'filter:blur(26px);transform:scale(1.15)'}"></div>`;
+    const choices = r.choices.map(c => {
+      let st = '';
+      if (ans) st = c === r.answer ? 'background:#fff;color:#121212' : c === g.choice ? 'background:var(--red);color:#fff' : 'opacity:.5';
+      return `<button class="btn full" style="height:52px;font-size:15px;font-weight:700;background:var(--s2);color:#fff;${st}" data-a="gpick" data-v="${esc(c)}">${esc(c)}</button>`;
+    }).join('');
+    body = `<div class="bar" style="height:4px"><i id="gbar" style="width:${ans ? 0 : 100}%;transition:none"></i></div>
+<div class="between small muted"><span>${g.type === 'bt' ? 'Qui rappe ?' : 'Quel est ce titre ?'}</span><span id="gsec">${ans ? '' : ROUND_S + ' s'}</span></div>
+${visual}
+${ans ? `<div style="text-align:center;display:flex;flex-direction:column;gap:2px"><b style="font-size:17px">${esc(r.track.title)}</b><span class="small muted">${esc(r.track.artist)} · ${esc(r.track.album)}</span><span style="font-weight:800;margin-top:4px;color:${g.choice === r.answer ? '#fff' : 'var(--red2)'}">${g.choice === r.answer ? '+' + g.last + ' pts' : g.choice ? 'Raté' : 'Temps écoulé'}</span></div>` : ''}
+<div style="display:flex;flex-direction:column;gap:8px;margin-top:auto">${choices}</div>
+${ans ? `<button class="btn btn-red full" data-a="gnext">${g.i + 1 < g.rounds.length ? 'Manche suivante' : 'Voir le résultat'}</button>` : ''}`;
+  }
+  return `<div class="screen"><div class="scroll" style="gap:14px">${head}${body}</div></div>`;
 }
 
 // ---------- booster ----------
@@ -471,6 +634,8 @@ function render() {
   else if (S.view === 'collection') html = viewCollection() + nav();
   else if (S.view === 'run') html = viewRun() + nav();
   else if (S.view === 'rank') html = viewRank() + nav();
+  else if (S.view === 'games') html = viewGames() + nav();
+  else if (['bt', 'pf', 'ps'].includes(S.view)) html = (G ? viewGame() : viewGames()) + nav();
   else if (S.view === 'booster') html = viewBooster();
   if (S.toast) html += `<div class="toast" data-id="${S.toast.id}">${esc(S.toast.msg)}</div>`;
   // garde la position de défilement sur un même écran
@@ -487,6 +652,13 @@ function render() {
 const A = {
   nav: (v) => { if (v === 'rank') { LB.player = null; loadLB(); } go(v); },
   lbtab: (v) => { LB.tab = v; render(); },
+  gopen: (v) => openGame(v),
+  gstart: () => { const g = G; if (g.type === 'ps') { g.phase = 'q'; render(); } else startRound(); },
+  gpick: (v) => answer(v),
+  gnext: () => nextRound(),
+  gstream: (v) => pickStream(v),
+  gnextps: () => nextStream(),
+  gquit: () => { stopGame(); G = null; go('games'); },
   lbreload: () => { LB.rows = null; render(); loadLB(); },
   lbplayer: (id) => { LB.player = id; LB.cards = null; render(); api.playerCards(id).then(c => { if (LB.player === id) { LB.cards = c; render(); } }).catch(e => { LB.player = null; toast(niceError(e)); }); },
   lbclose: () => { LB.player = null; render(); },

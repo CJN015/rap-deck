@@ -243,14 +243,53 @@ end $$;
 revoke all on function public.open_booster(text), public.convert_duplicates(), public.start_run(), public.finish_run(bigint, int, boolean) from public, anon;
 grant execute on function public.open_booster(text), public.convert_duplicates(), public.start_run(), public.finish_run(bigint, int, boolean) to authenticated;
 
--- 11. Classement
-create or replace function public.leaderboard() returns table (id uuid, pseudo text, record int, streak int, cards int, top_cards int)
+-- 11. Mini-jeux et classement
+alter table public.profiles add column if not exists bt_best int not null default 0;
+alter table public.profiles add column if not exists pf_best int not null default 0;
+alter table public.profiles add column if not exists ps_best int not null default 0;
+alter table public.profiles add column if not exists mg_pts int not null default 0;
+alter table public.profiles add column if not exists mg_pts_day date;
+
+-- Mini-jeux : 5 pts par bonne réponse (blind test, pochette) ou 2 pts par point de série (le plus streamé),
+-- 50 pts max par jour pour l'ensemble des mini-jeux. Les meilleurs scores vont au classement.
+create or replace function public.submit_minigame(game text, score int, correct int) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid(); p public.profiles;
+  today date := (now() at time zone 'Europe/Paris')::date;
+  pts int; used int; gain int; best int;
+begin
+  if uid is null then raise exception 'non_connecte'; end if;
+  select * into p from public.profiles where id = uid for update;
+  if game in ('bt', 'pf') then
+    score := greatest(0, least(score, 2000)); correct := greatest(0, least(correct, 10)); pts := correct * 5;
+  elsif game = 'ps' then
+    score := greatest(0, least(score, 300)); correct := score; pts := score * 2;
+  else raise exception 'jeu_inconnu'; end if;
+  used := case when p.mg_pts_day = today then p.mg_pts else 0 end;
+  gain := least(pts, greatest(0, 50 - used));
+  update public.profiles set points = points + gain, mg_pts = used + gain, mg_pts_day = today,
+    bt_best = case when game = 'bt' then greatest(bt_best, score) else bt_best end,
+    pf_best = case when game = 'pf' then greatest(pf_best, score) else pf_best end,
+    ps_best = case when game = 'ps' then greatest(ps_best, score) else ps_best end
+  where id = uid
+  returning case game when 'bt' then bt_best when 'pf' then pf_best else ps_best end into best;
+  return jsonb_build_object('gain', gain, 'capped', gain < pts, 'best', best,
+    'new_best', score > case game when 'bt' then p.bt_best when 'pf' then p.pf_best else p.ps_best end);
+end $$;
+revoke all on function public.submit_minigame(text, int, int) from public, anon;
+grant execute on function public.submit_minigame(text, int, int) to authenticated;
+
+-- Classement : ajoute les meilleurs scores des mini-jeux
+drop function if exists public.leaderboard();
+create or replace function public.leaderboard() returns table (id uuid, pseudo text, record int, streak int, cards int, top_cards int, bt_best int, pf_best int, ps_best int)
 language sql stable security definer set search_path = public as $$
   select p.id, p.pseudo, p.record,
     case when p.last_daily >= (now() at time zone 'Europe/Paris')::date - 1 then p.streak else 0 end,
     (select count(*) from public.collection c where c.user_id = p.id)::int,
     (select count(*) from public.collection c join public.cards k on k.num = c.card_num
-       where c.user_id = p.id and k.rarity in ('E', 'L', 'S'))::int
+       where c.user_id = p.id and k.rarity in ('E', 'L', 'S'))::int,
+    p.bt_best, p.pf_best, p.ps_best
   from public.profiles p;
 $$;
 revoke all on function public.leaderboard() from public, anon;
