@@ -656,28 +656,43 @@ ${R.rest && R.rest.length && R.manche >= FATIGUE_FROM ? `<p class="small muted" 
   }
   return `<div class="screen" id="runscreen">${head}${body}</div>`;
 }
+// Animation du résultat. Elle repart d'elle-même si l'écran est redessiné entre-temps
+// (notification, retour dans l'appli…), et un minuteur de secours affiche toujours le verdict.
 function animateResult() {
-  const L = RUN.last, el = document.getElementById('bigscore');
-  if (!el) return;
-  const t0 = performance.now(), delay = 700 + L.pops.length * 350, dur = 900;
-  const step = (now) => {
-    if (!document.body.contains(el)) return;
-    const k = Math.min(1, Math.max(0, (now - t0 - delay) / dur));
-    el.textContent = Math.round(L.score * (1 - Math.pow(1 - k, 3)));
-    if (k > 0 && k < 1 && (step.n = (step.n || 0) + 1) % 3 === 0) sfx.tick(k);
-    if (k < 1) return requestAnimationFrame(step);
-    el.style.color = L.won ? '#fff' : '#FF5A4A';
-    if (L.won) sfx.win(L.big); else sfx.lose();
-    document.getElementById('verdict').classList.remove('hidden');
-    document.getElementById('vbtn').classList.remove('hidden');
+  const R = RUN, L = R && R.last;
+  if (!L || R.phase !== 'result') return;
+  const delay = 700 + L.pops.length * 350, dur = 900;
+  if (!R.resStart) R.resStart = Date.now();
+  const id = (R.animId = (R.animId || 0) + 1);
+  let ticks = 0;
+  const finish = () => {
+    if (RUN !== R || R.phase !== 'result') return;
+    const el = document.getElementById('bigscore'); if (!el) return;
+    el.textContent = L.score; el.style.color = L.won ? '#fff' : '#FF5A4A';
+    const v = document.getElementById('verdict'), btn = document.getElementById('vbtn');
+    if (v) v.classList.remove('hidden'); if (btn) btn.classList.remove('hidden');
+    if (R.resFx) return; // effets et sons une seule fois
+    R.resFx = true;
+    try { if (L.won) sfx.win(L.big); else sfx.lose(); } catch (e) {}
     const sc = document.getElementById('runscreen');
+    if (!sc) return;
     if (L.big || !L.won) { sc.classList.remove('shakeit'); void sc.offsetWidth; sc.classList.add('shakeit'); }
     if (L.won) {
-      const cols = ['#E63322', '#FFFFFF', '#FF8A7A'];
-      document.getElementById('burstbox').innerHTML = Array.from({ length: 14 }, (_, i) => { const s = 6 + (i % 3) * 3; return `<div style="transform:rotate(${Math.round(i * 360 / 14)}deg)"><i style="top:-${s / 2}px;width:${s}px;height:${s}px;background:${cols[i % 3]};animation-duration:.9s"></i></div>`; }).join('');
+      const cols = ['#E63322', '#FFFFFF', '#FF8A7A'], box = document.getElementById('burstbox');
+      if (box) box.innerHTML = Array.from({ length: 14 }, (_, i) => { const z = 6 + (i % 3) * 3; return `<div style="transform:rotate(${Math.round(i * 360 / 14)}deg)"><i style="top:-${z / 2}px;width:${z}px;height:${z}px;background:${cols[i % 3]};animation-duration:.9s"></i></div>`; }).join('');
     } else { const f = document.createElement('div'); f.className = 'redflash'; sc.appendChild(f); }
   };
+  const step = () => {
+    if (RUN !== R || R.animId !== id || R.phase !== 'result') return;
+    const el = document.getElementById('bigscore'); if (!el) return;
+    const k = Math.min(1, Math.max(0, (Date.now() - R.resStart - delay) / dur));
+    if (k >= 1) return finish();
+    el.textContent = Math.round(L.score * (1 - Math.pow(1 - k, 3)));
+    if (k > 0 && ++ticks % 3 === 0) { try { sfx.tick(k); } catch (e) {} }
+    requestAnimationFrame(step);
+  };
   requestAnimationFrame(step);
+  setTimeout(() => { if (R.animId === id) finish(); }, Math.max(0, R.resStart + delay + dur + 300 - Date.now()));
 }
 function finishRun(abandoned = false) {
   const R = RUN; R.phase = 'over'; R.over = null; R.abandoned = abandoned; S.quit = false; render();
@@ -710,6 +725,7 @@ function render() {
   const sc2 = $app.querySelector('.scroll'); if (sc2 && top) sc2.scrollTop = top;
   if (keepInput) { if (keepInput.p) document.getElementById('pseudo').value = keepInput.p; if (keepInput.w) document.getElementById('pw').value = keepInput.w; }
   if (S.view === 'booster' && B && B.step === 0 && !B.error) bindPack();
+  if (S.view === 'run' && RUN && RUN.phase === 'result') animateResult();
 }
 
 // ================= actions =================
@@ -760,7 +776,7 @@ const A = {
   play: () => {
     const R = RUN, res = calc(R.sel.map(n => BY[n]), R.bonuses, R.ev), tgt = target(R.manche, R.ev);
     R.last = { score: res.total, won: res.total >= tgt, pops: res.pops, cards: R.sel.slice(), big: res.total >= tgt * 1.5 };
-    R.phase = 'result'; render(); animateResult();
+    R.resStart = 0; R.resFx = false; R.phase = 'result'; render();
     sfx.whoosh(); R.last.cards.forEach((_, i) => setTimeout(() => sfx.land(i), 380 + i * 120)); R.last.pops.forEach((_, i) => setTimeout(() => sfx.combo(i), 650 + i * 350));
   },
   after: () => {

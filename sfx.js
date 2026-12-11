@@ -64,7 +64,7 @@ function noise(dur, { vol = 0.3, at = 0, type = 'bandpass', f = 2000, f2 = null,
 const buzz = (ms) => { try { if (!muted && navigator.vibrate) navigator.vibrate(ms); } catch (e) {} };
 const N = (n) => 440 * Math.pow(2, (n - 69) / 12); // note MIDI -> Hz
 
-export const sfx = {
+const rawSfx = {
   tap() { tone(1400, 0.05, { type: 'triangle', vol: 0.12 }); },
   select() { tone(880, 0.07, { type: 'triangle', vol: 0.18 }); tone(1320, 0.06, { type: 'sine', vol: 0.08, at: 0.03 }); },
   deselect() { tone(600, 0.07, { type: 'triangle', vol: 0.14 }); },
@@ -106,3 +106,6 @@ export const sfx = {
   coins() { for (let i = 0; i < 5; i++) { tone(N(88), 0.08, { type: 'square', vol: 0.05, at: i * 0.07, filter: 5000 }); tone(N(95), 0.12, { type: 'triangle', vol: 0.08, at: i * 0.07 + 0.03 }); } },
   error() { tone(220, 0.15, { type: 'square', vol: 0.08, filter: 1200 }); tone(165, 0.2, { type: 'square', vol: 0.08, at: 0.12, filter: 1200 }); },
 };
+
+// Un son qui plante ne doit jamais bloquer le jeu.
+export const sfx = Object.fromEntries(Object.entries(rawSfx).map(([k, f]) => [k, (...a) => { try { f(...a); } catch (e) {} }]));
