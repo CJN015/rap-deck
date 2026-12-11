@@ -402,6 +402,7 @@ begin
     when 'pf1500' then ok := p.pf_best >= 1500; reward := 15;
     when 'ps10' then ok := p.ps_best >= 10; reward := 15;
     when 'friend1' then ok := (select count(*) from public.friendships f where f.status = 'accepted' and uid in (f.requester, f.addressee)) >= 1; reward := 10;
+    when 'tournee' then ok := p.record >= 16; reward := 100;
     else raise exception 'succes_inconnu';
   end case;
   if not coalesce(ok, false) then raise exception 'pas_encore'; end if;

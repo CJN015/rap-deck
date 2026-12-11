@@ -4,6 +4,8 @@ import { api, DEMO, niceError, parisDay, prevDay } from './api.js';
 import { sfx, isMuted, setMuted, unlock } from './sfx.js';
 import { ARTISTS, loadPool, shuffle } from './deezer.js';
 import { ACHIEVEMENTS } from './achievements.js';
+import * as RE from './run-engine.js';
+const { isLone, calc, target, BON, T: RT, TOUR_LEN, isBossRound, dateOf } = RE;
 
 const $app = document.getElementById('app');
 const BY = Object.fromEntries(CARDS.map(c => [c.num, c]));
@@ -305,7 +307,7 @@ function viewGames() {
   const tile = (id, title, sub, best) => `<button class="tile gtile" style="flex-direction:row;align-items:center;gap:14px" data-a="${id === 'run' ? 'nav' : 'gopen'}" data-v="${id}"><span class="playc" style="flex:none;width:48px;height:48px;font-size:22px">${id === 'run' ? IC.play : GAMES[id].icon}</span><span style="flex:1;display:flex;flex-direction:column;gap:3px;min-width:0"><span style="font-size:17px;font-weight:800">${title}</span><span class="small muted">${sub}</span></span><span style="text-align:right;display:flex;flex-direction:column"><span class="small muted">Record</span><span style="font-family:Anton,sans-serif;font-size:20px">${best}</span></span></button>`;
   return `<div class="screen"><div class="scroll">
 <div class="between"><h1 class="h1">Jeux</h1><span class="pill">${p.points} pts</span></div>
-${tile('run', 'Run', 'Le mode infini avec tes cartes · ' + runPtsToday() + '/100 pts aujourd\'hui', 'M' + p.record)}
+${tile('run', 'Tournée', '5 dates, 5 boss, avec tes cartes · ' + runPtsToday() + '/100 pts aujourd\'hui', 'M' + p.record)}
 <div style="display:flex;flex-direction:column;gap:4px;margin-top:6px"><span class="h2">Mini-jeux rap FR</span><span class="small muted">Plus de 100 rappeurs, extraits officiels Deezer · ${mgToday()}/50 pts aujourd'hui</span></div>
 ${tile('bt', GAMES.bt.name, GAMES.bt.desc, p.bt_best || 0)}
 ${tile('pf', GAMES.pf.name, GAMES.pf.desc, p.pf_best || 0)}
@@ -539,72 +541,7 @@ function bindPack() {
 }
 
 // ---------- run ----------
-const BON = { inde: ['Indépendant', '+20 par carte sans département ni label en commun'], studio: ['Studio', '+0,5 au multiplicateur des combos label'], quartier: ['Le quartier', '+0,5 au multiplicateur des combos département'], producteur: ['Producteur', '+10 à la note de chaque Commune'], manager: ['Manager', '1 relance de plus par manche'], feat: ['Feat surprise', 'Une carte compte pour tous les départements'], disque: ["Disque d'or", '+20 % sur le score total du son'], tete: ["Tête d'affiche", 'La meilleure carte du son compte double'], equipe: ['Grosse équipe', 'Tu joues 4 cartes au lieu de 3'] };
-const fr = (n) => String(n).replace('.', ',');
-const target = (m, ev) => Math.round(160 * Math.pow(1.20, m - 1) * (ev && ev.k === 'showcase' ? 0.85 : ev && ev.k === 'public' ? 1.15 : 1));
-// Événements de manche (à partir de la manche 2) : 4 favorables, 4 défavorables
-const EVENTS = {
-  soiree: ['Soirée du {dep}', 'Les cartes du {dep} comptent double', true],
-  tournee: ['Tournée en province', 'Les cartes hors Île-de-France comptent ×1,5', true],
-  open: ['Open mic', '+15 à la note de chaque Commune', true],
-  showcase: ['Petite salle', 'Objectif −15 %', true],
-  collab: ['Studio partagé', '+0,5 à tous les multiplicateurs de combo', true],
-  greve: ['Label en grève', 'Les combos label ne comptent pas', false],
-  absent: ["Tête d'affiche absente", 'Ta meilleure carte jouée compte 0', false],
-  freestyle: ['Freestyle', 'Pas de relance cette manche', false],
-  public: ['Gros public', 'Objectif +15 %', false],
-};
-const evName = (ev) => ev ? EVENTS[ev.k][0].replace('{dep}', ev.dep) : '';
-const evDesc = (ev) => ev ? EVENTS[ev.k][1].replace('{dep}', ev.dep) : '';
-function pickEvent(manche, hand) {
-  if (manche < 2) return null;
-  // manches 2-3 : seulement des événements favorables, ensuite tout peut tomber
-  const keys = Object.keys(EVENTS).filter(k => manche >= 4 || EVENTS[k][2]);
-  const k = keys[Math.floor(Math.random() * keys.length)];
-  const deps = hand.flatMap(n => BY[n] ? BY[n].dep.split('/') : []);
-  return { k, dep: deps.length ? deps[Math.floor(Math.random() * deps.length)] : '93' };
-}
-// Loups solitaires : seuls de leur département dans la série
-const DEPCOUNT = {}; CARDS.forEach(c => c.dep.split('/').forEach(d => { DEPCOUNT[d] = (DEPCOUNT[d] || 0) + 1; }));
-const isLone = (c) => c.dep.split('/').every(d => DEPCOUNT[d] === 1);
-const IDF = ['75', '77', '78', '91', '92', '93', '94', '95'];
-const isProvince = (c) => !c.dep.split('/').some(d => IDF.includes(d));
-const FATIGUE_FROM = 5; // à partir de cette manche, les cartes jouées se reposent une manche
-function calc(cards, bonuses, ev) {
-  const has = (b) => bonuses.includes(b), E = (k) => ev && ev.k === k;
-  let notes = cards.map(c => {
-    let n = c.note + (has('producteur') && c.r === 'C' ? 10 : 0) + (E('open') && c.r === 'C' ? 15 : 0);
-    if (E('soiree') && c.dep.split('/').includes(ev.dep)) n *= 2;
-    if (E('tournee') && isProvince(c)) n *= 1.5;
-    if (isLone(c)) n *= 1.5;
-    return Math.round(n);
-  });
-  const lines = [], pops = [];
-  if (E('absent') && notes.length) { const i = notes.indexOf(Math.max(...notes)); lines.push(["Tête d'affiche absente", '−' + notes[i]]); notes = notes.map((n, j) => j === i ? 0 : n); }
-  let base = notes.reduce((s, n) => s + n, 0);
-  if (has('producteur') && cards.some(c => c.r === 'C')) lines.push(['Producteur · +10 par Commune', 'inclus']);
-  if (E('open') && cards.some(c => c.r === 'C')) lines.push(['Open mic · +15 par Commune', 'inclus']);
-  if (E('soiree') && cards.some(c => c.dep.split('/').includes(ev.dep))) lines.push(['Soirée du ' + ev.dep + ' · ×2', 'inclus']);
-  if (E('tournee') && cards.some(isProvince)) lines.push(['Tournée en province · ×1,5', 'inclus']);
-  cards.filter(isLone).forEach(c => lines.push(['Loup solitaire · ' + c.name + ' ×1,5', 'inclus']));
-  if (has('inde')) {
-    const solo = cards.filter((c, i) => !cards.some((o, j) => j !== i && (o.label === c.label || o.dep.split('/').some(d => c.dep.split('/').includes(d))))).length;
-    if (solo) { base += solo * 20; lines.push(['Indépendant · ' + solo + ' carte' + (solo > 1 ? 's' : ''), '+' + solo * 20]); }
-  }
-  if (has('tete') && cards.length) { const m = Math.max(...notes); base += m; lines.push(["Tête d'affiche · meilleure ×2", '+' + m]); }
-  const top = (getter) => { const cnt = {}; cards.forEach(c => getter(c).forEach(v => { cnt[v] = (cnt[v] || 0) + 1; })); let best = '', k = 0; Object.keys(cnt).forEach(x => { if (cnt[x] > k) { k = cnt[x]; best = x; } }); return [best, k]; };
-  const mt = (k) => k >= 4 ? 3 : k === 3 ? 2 : k === 2 ? 1.5 : 1;
-  const plus = E('collab') ? 0.5 : 0;
-  let [dep, kDep] = top(c => c.dep.split('/'));
-  if (has('feat') && cards.length >= 2 && kDep < cards.length) kDep += 1;
-  const [lab, kLab] = top(c => [c.label]);
-  let mult = 1;
-  if (kDep >= 2) { const m = mt(kDep) + (has('quartier') ? 0.5 : 0) + plus; mult *= m; lines.push([kDep + ' cartes du ' + dep, '×' + fr(m)]); pops.push('COMBO ' + dep + ' ×' + fr(m)); }
-  if (kLab >= 2 && !E('greve')) { const m = mt(kLab) + (has('studio') ? 0.5 : 0) + plus; mult *= m; lines.push([kLab + ' cartes ' + lab, '×' + fr(m)]); pops.push('COMBO LABEL ×' + fr(m)); }
-  if (kLab >= 2 && E('greve')) lines.push(['Label en grève', '×1']);
-  if (has('disque')) { mult *= 1.2; lines.push(["Disque d'or", '×1,2']); pops.push("DISQUE D'OR ×1,2"); }
-  return { base, lines, pops, total: Math.round(base * mult) };
-}
+const fr = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
 function runPtsToday() { const p = S.profile || {}; return p.run_pts_day === parisDay() ? (p.run_pts || 0) : 0; }
 // ----- Setlist : au-delà de 15 cartes, le Run pioche dans 15 cartes choisies (budget 750) -----
 const SET_MAX = 15, BUDGET = 750;
@@ -676,66 +613,83 @@ ${budgetBar(sel)}<span class="small muted">Combos : ${comboSummary(sel)}</span>
 <div style="position:absolute;left:0;right:0;bottom:0;padding:14px 16px 12px;background:linear-gradient(to bottom,rgba(18,18,18,0),#121212 40%)"><button class="btn full ${sel.length >= 5 ? 'btn-red' : 'btn-off'}" data-a="setsave" ${sel.length >= 5 ? '' : 'disabled'}>${sel.length >= 5 ? 'Enregistrer (' + sel.length + ' cartes)' : 'Choisis au moins 5 cartes'}</button></div>
 </div>`;
 }
-function drawHand() {
-  let p = pool();
-  const rest = RUN.rest || [];
-  if (rest.length && p.length - rest.length >= 5) p = p.filter(c => !rest.includes(c.num));
-  p.sort(() => Math.random() - 0.5);
-  const hand = p.slice(0, 5);
-  // Petite collection : au moins 2 cartes de la main ont un département ou un label en commun
-  if (!needsSetlist() && !hand.some((a, i) => hand.some((b, j) => j > i && shareCombo(a, b)))) {
-    const extra = p.slice(5).find(x => hand.some(h => shareCombo(x, h)));
-    if (extra) { const keep = hand.find(h => shareCombo(extra, h)); const k = hand.findIndex(h => h !== keep); hand[k] = extra; }
-  }
-  RUN.hand = hand.map(c => c.num); RUN.sel = [];
-}
-function deal() { drawHand(); RUN.ev = pickEvent(RUN.manche, RUN.hand); RUN.rerolls = RUN.ev && RUN.ev.k === 'freestyle' ? 0 : 1 + (RUN.bonuses.includes('manager') ? 1 : 0); }
+// ---------- Run : tournée de 5 dates (3 manches, la 3e = boss), contrat, boutique, mode infini ----------
+const poolNums = () => pool().map(c => c.num);
 function newRun() {
-  RUN = { rest: [], manche: 1, bonuses: [], phase: 'play', hand: [], sel: [], rerolls: 1, rid: null, last: null, offer: [], over: null };
-  deal();
+  RUN = RE.newRunState(poolNums());
+  RUN.rid = null; RUN.over = null;
   const me = RUN; api.startRun().then(id => { me.rid = id; }).catch(() => {});
+}
+const startManche = () => RE.startRound(RUN, poolNums(), !needsSetlist());
+const chip = (txt, style = '') => `<span style="font-size:12px;font-weight:600;background:var(--s2);padding:6px 11px;border-radius:999px;${style}">${txt}</span>`;
+function runHeader(R, tgt, live) {
+  const ratio = R.sel.length && live ? live.total / tgt : 0;
+  const inTour = R.manche <= TOUR_LEN;
+  const stage = inTour ? `Date ${dateOf(R.manche)}/${RT.dates} · Manche ${R.manche}` : `Mode infini · Manche ${R.manche}`;
+  const boss = R.ev && R.ev.boss;
+  const chips = [];
+  if (R.contract) chips.push(chip('📜 ' + esc(RE.contractName(R.contract)), 'background:rgba(255,255,255,.12)'));
+  R.bonuses.forEach(k => chips.push(chip(BON[k][0])));
+  if (R.lv.dep) chips.push(chip('Dép. niv. ' + (R.lv.dep + 1), 'background:#3A1410'));
+  if (R.lv.lab) chips.push(chip('Label niv. ' + (R.lv.lab + 1), 'background:#3A1410'));
+  const evBox = R.ev && ['play', 'result'].includes(R.phase) ? `<div style="display:flex;align-items:center;gap:10px;border-radius:8px;padding:9px 12px;background:${boss ? 'rgba(230,51,34,.35)' : RE.evGood(R.ev) ? 'rgba(255,255,255,.08)' : 'rgba(230,51,34,.18)'}"><span style="font-size:11px;font-weight:800;letter-spacing:.5px;color:${boss || !RE.evGood(R.ev) ? 'var(--red2)' : '#fff'}">${boss ? 'BOSS' : 'ÉVÉNEMENT'}</span><span style="display:flex;flex-direction:column"><span style="font-size:14px;font-weight:800">${esc(RE.evName(R.ev))}</span><span class="small muted">${esc(RE.evDesc(R.ev))}</span></span></div>` : '';
+  const showScore = ['play', 'result'].includes(R.phase);
+  return `<div style="padding:22px 16px 0" class="between"><div style="display:flex;flex-direction:column;gap:2px"><span class="h1">${inTour ? 'Tournée' : 'Mode infini'}</span><span class="small muted">${stage} · record manche ${S.profile.record}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="pill">💿 ${R.disques}</span>${['play', 'shop', 'contract'].includes(R.phase) ? '<button data-a="quit" style="border:0;background:none;color:var(--t3);font-size:12px;font-weight:600;text-decoration:underline;padding:0">Abandonner</button>' : ''}</div></div>
+<div style="margin:14px 16px 0;display:flex;flex-direction:column;gap:8px">
+${showScore ? `<div class="between" style="align-items:baseline"><span class="small muted">Objectif <b style="color:#fff">${tgt}</b></span><span id="livescore" style="font-size:26px;font-weight:800;color:${!R.sel.length ? '#6A6A6A' : ratio >= 1 ? '#fff' : '#B3B3B3'}">${R.sel.length && live ? live.total : '–'}</span></div>
+<div class="bar"><i style="width:${Math.min(100, Math.round(ratio * 100))}%;background:${ratio >= 1 ? '#E63322' : ratio >= .8 ? '#FF9F43' : '#fff'}"></i></div>` : ''}
+${chips.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap">${chips.join('')}</div>` : ''}${evBox}</div>
+${S.quit ? `<div class="sheet" data-a="quitno"><div data-stop="1"><span class="h2">Abandonner le run ?</span><span class="small muted">Tu gardes les points des manches déjà gagnées (${(R.manche - 1) * 10} pts, dans la limite de 100 par jour).</span><button class="btn btn-red full" data-a="quityes">Abandonner</button><button class="btn btn-ghost full" data-a="quitno">Continuer le run</button></div></div>` : ''}`;
 }
 function viewRun() {
   if (!RUN && needsSetlist()) return viewSetlistIntro();
-  if (pool().length < 5) return `<div class="screen"><div class="scroll" style="justify-content:center;text-align:center;align-items:center"><h1 class="h1">Run</h1><p class="muted" style="max-width:280px">Il te faut au moins 5 cartes différentes pour jouer. Ouvre des boosters pour compléter ta main.</p><button class="btn btn-red" data-a="nav" data-v="home">Aller à l'accueil</button></div></div>`;
-  if (!RUN && needsSetlist()) return viewSetlistIntro();
+  if (pool().length < 5) return `<div class="screen"><div class="scroll" style="justify-content:center;text-align:center;align-items:center"><h1 class="h1">Tournée</h1><p class="muted" style="max-width:280px">Il te faut au moins 5 cartes différentes pour jouer. Ouvre des boosters pour compléter ta main.</p><button class="btn btn-red" data-a="nav" data-v="home">Aller à l'accueil</button></div></div>`;
   if (!RUN) newRun();
-  const R = RUN, maxSel = R.bonuses.includes('equipe') ? 4 : 3, tgt = target(R.manche, R.ev);
-  const selC = R.sel.map(n => BY[n]), live = calc(selC, R.bonuses, R.ev);
-  const ratio = R.sel.length ? live.total / tgt : 0;
-  const head = `<div style="padding:22px 16px 0" class="between" ><div style="display:flex;flex-direction:column;gap:2px"><span class="h1">Run</span><span class="small muted">Record : manche ${S.profile.record} · ${runPtsToday()}/100 pts aujourd'hui</span></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="pill">Manche ${R.manche}</span>${R.phase === 'play' || R.phase === 'bonus' ? '<button data-a="quit" style="border:0;background:none;color:var(--t3);font-size:12px;font-weight:600;text-decoration:underline;padding:0">Abandonner</button>' : ''}</div></div>
-<div style="margin:16px 16px 0;display:flex;flex-direction:column;gap:8px">
-<div class="between" style="align-items:baseline"><span class="small muted">Objectif <b style="color:#fff">${tgt}</b></span><span id="livescore" style="font-size:26px;font-weight:800;color:${!R.sel.length ? '#6A6A6A' : ratio >= 1 ? '#fff' : '#B3B3B3'}">${R.sel.length && R.phase !== 'over' ? live.total : '–'}</span></div>
-<div class="bar"><i style="width:${Math.min(100, Math.round(ratio * 100))}%;background:${ratio >= 1 ? '#E63322' : ratio >= .8 ? '#FF9F43' : '#fff'}"></i></div>
-<div style="display:flex;gap:6px;flex-wrap:wrap;min-height:28px">${R.bonuses.length ? R.bonuses.map(k => `<span style="font-size:12px;font-weight:600;background:var(--s2);padding:6px 11px;border-radius:999px">${BON[k][0]}</span>`).join('') : '<span class="muted" style="font-size:12px;padding:6px 0">Aucun bonus pour l\'instant</span>'}</div>${R.ev && R.phase !== 'over' ? `<div style="display:flex;align-items:center;gap:10px;border-radius:8px;padding:9px 12px;background:${EVENTS[R.ev.k][2] ? 'rgba(255,255,255,.08)' : 'rgba(230,51,34,.18)'}"><span style="font-size:11px;font-weight:800;letter-spacing:.5px;color:${EVENTS[R.ev.k][2] ? '#fff' : 'var(--red2)'}">ÉVÉNEMENT</span><span style="display:flex;flex-direction:column"><span style="font-size:14px;font-weight:800">${esc(evName(R.ev))}</span><span class="small muted">${esc(evDesc(R.ev))}</span></span></div>` : ''}</div>${S.quit ? `<div class="sheet" data-a="quitno"><div data-stop="1"><span class="h2">Abandonner le run ?</span><span class="small muted">Tu gardes les points des manches déjà gagnées (${(R.manche - 1) * 10} pts, dans la limite de 100 par jour).</span><button class="btn btn-red full" data-a="quityes">Abandonner</button><button class="btn btn-ghost full" data-a="quitno">Continuer le run</button></div></div>` : ''}`;
+  const R = RUN, tgt = target(R), maxSel = RE.handSize(R);
+  const live = R.phase === 'play' ? calc(R.sel.map(n => BY[n]), R) : null;
   let body = '';
-  if (R.phase === 'play') {
-    const hand = R.hand.map(n => { const c = BY[n], t = TH[c.r], on = R.sel.includes(n); return `<button class="hcard ${on ? 'on' : ''}" data-a="pick" data-v="${n}" aria-pressed="${on}" style="background:${t.mini}" aria-label="${esc(c.name)}, note ${c.note}, ${esc(c.dep)}">${photo(c, false, 116, t.silM, 'left:-6px;top:22px')}<div style="position:relative" class="between"><span style="display:flex;flex-direction:column;gap:3px;align-items:flex-start"><span style="font-family:Anton,sans-serif;font-size:20px;line-height:1;color:${t.accent}">${c.note}</span>${isLone(c) ? '<span style="font-size:9px;font-weight:800;letter-spacing:.5px;background:#fff;color:#121212;padding:2px 5px;border-radius:999px">SOLO ×1,5</span>' : ''}</span>${on ? IC.tick : ''}</div><div style="position:relative;display:flex;flex-direction:column;gap:1px;background:linear-gradient(to bottom,rgba(18,18,18,0),rgba(18,18,18,.92) 28%);margin:0 -8px -8px;padding:14px 8px 7px"><span style="font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span><span style="font-size:11px;color:#B3B3B3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.dep)} · ${esc(c.label)}</span></div></button>`; }).join('');
+  if (R.phase === 'contract') {
+    body = `<div class="scroll" style="gap:12px;padding-top:8px"><span style="font-size:24px;font-weight:800">Choisis ton contrat</span><span class="muted small" style="margin-bottom:4px">Il s'applique à toute la tournée : un avantage, un inconvénient. 5 dates de 3 manches, la 3e est toujours un boss.</span>
+${R.offers.map((c, i) => `<button class="bonus pop" style="animation-delay:${i * .08}s;padding:18px" data-a="contract" data-v="${i}"><span class="ini">📜</span><span style="display:flex;flex-direction:column;gap:4px"><span style="font-size:17px;font-weight:800">${esc(RE.contractName(c))}</span><span class="muted small">${esc(RE.contractDesc(c))}</span></span></button>`).join('')}</div>`;
+  } else if (R.phase === 'play') {
+    const hand = R.hand.map(n => { const c = BY[n], t = TH[c.r], on = R.sel.includes(n), rx = R.remix[n] || 0; return `<button class="hcard ${on ? 'on' : ''}" data-a="pick" data-v="${n}" aria-pressed="${on}" style="background:${t.mini}" aria-label="${esc(c.name)}, note ${c.note + rx}, ${esc(c.dep)}">${photo(c, false, 116, t.silM, 'left:-6px;top:22px')}<div style="position:relative" class="between"><span style="display:flex;flex-direction:column;gap:3px;align-items:flex-start"><span style="font-family:Anton,sans-serif;font-size:20px;line-height:1;color:${t.accent}">${c.note + rx}</span>${rx ? '<span style="font-size:9px;font-weight:800;background:var(--red);color:#fff;padding:2px 5px;border-radius:999px">REMIX +' + rx + '</span>' : ''}${isLone(c) ? '<span style="font-size:9px;font-weight:800;letter-spacing:.5px;background:#fff;color:#121212;padding:2px 5px;border-radius:999px">SOLO ×1,5</span>' : ''}</span>${on ? IC.tick : ''}</div><div style="position:relative;display:flex;flex-direction:column;gap:1px;background:linear-gradient(to bottom,rgba(18,18,18,0),rgba(18,18,18,.92) 28%);margin:0 -8px -8px;padding:14px 8px 7px"><span style="font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span><span style="font-size:11px;color:#B3B3B3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.dep)} · ${esc(c.label)}</span></div></button>`; }).join('');
     const ready = R.sel.length === maxSel;
     body = `<div class="scroll" style="padding-top:6px;gap:12px">
-${R.rest && R.rest.length && R.manche >= FATIGUE_FROM ? `<p class="small muted" style="margin:0">Fatigue : ${R.rest.map(n => esc(BY[n].name)).join(', ')} se repose${R.rest.length > 1 ? 'nt' : ''} cette manche.</p>` : R.manche === FATIGUE_FROM - 1 ? '<p class="small muted" style="margin:0">À partir de la manche ' + FATIGUE_FROM + ', les cartes jouées se reposent une manche.</p>' : ''}
+${R.rest && R.rest.length && R.manche >= RT.fatigueFrom ? `<p class="small muted" style="margin:0">Fatigue : ${R.rest.map(n => esc(BY[n].name)).join(', ')} se repose${R.rest.length > 1 ? 'nt' : ''} cette manche.</p>` : ''}
 <div class="between" style="align-items:baseline"><span style="font-size:18px;font-weight:700">Ta main</span><span class="small muted">${R.sel.length} / ${maxSel} choisies</span></div>
 <div class="hand">${hand}</div>
 <div><div class="line"><span class="muted">Notes des cartes</span><span style="font-weight:700">${live.base}</span></div>${live.lines.map(l => `<div class="line pop"><span>${esc(l[0])}</span><b>${l[1]}</b></div>`).join('')}${live.lines.length ? '' : '<p class="muted small" style="margin:8px 0 0">Même département ou même label : multiplicateur.</p>'}</div>
 <div style="margin-top:auto;display:flex;gap:10px"><button class="btn" style="flex:1;font-size:15px;font-weight:700;background:transparent;${R.rerolls > 0 ? 'border:1px solid #727272;color:#fff' : 'border:1px solid #333;color:#5A5A5A'}" data-a="reroll">Relancer · ${R.rerolls}</button><button class="btn ${ready ? 'btn-red' : 'btn-off'}" style="flex:1.5;font-size:15px" data-a="play" ${ready ? '' : 'disabled'}>Jouer le son</button></div></div>`;
   } else if (R.phase === 'result') {
-    const L = R.last;
+    const L = R.last, last15 = L.won && R.manche === TOUR_LEN && !R.tourWon;
     body = `<div class="scroll" style="align-items:center;gap:14px;padding-top:14px" id="resarea">
-<div class="played">${L.cards.map((n, i) => { const c = BY[n], t = TH[c.r]; return `<div class="flyin" style="width:98px;height:136px;border-radius:8px;position:relative;overflow:hidden;padding:7px;background:${t.mini};display:flex;flex-direction:column;justify-content:space-between;animation-delay:${i * .12}s">${photo(c, false, 108, t.silM, 'left:-6px;top:20px')}<span style="position:relative;font-family:Anton,sans-serif;font-size:18px;line-height:1;color:${t.accent}">${c.note}</span><span style="position:relative;font-size:12px;font-weight:800;background:linear-gradient(to bottom,rgba(18,18,18,0),rgba(18,18,18,.92) 30%);margin:0 -7px -7px;padding:12px 7px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span></div>`; }).join('')}</div>
+<div class="played">${L.cards.map((n, i) => { const c = BY[n], t = TH[c.r]; return `<div class="flyin" style="width:${L.cards.length > 3 ? 78 : 98}px;height:${L.cards.length > 3 ? 112 : 136}px;border-radius:8px;position:relative;overflow:hidden;padding:7px;background:${t.mini};display:flex;flex-direction:column;justify-content:space-between;animation-delay:${i * .12}s">${photo(c, false, 108, t.silM, 'left:-6px;top:20px')}<span style="position:relative;font-family:Anton,sans-serif;font-size:18px;line-height:1;color:${t.accent}">${c.note + (R.remix[n] || 0)}</span><span style="position:relative;font-size:12px;font-weight:800;background:linear-gradient(to bottom,rgba(18,18,18,0),rgba(18,18,18,.92) 30%);margin:0 -7px -7px;padding:12px 7px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span></div>`; }).join('')}</div>
 <div style="display:flex;flex-direction:column;align-items:center;gap:8px;min-height:92px">${L.pops.map((t, i) => `<span class="combo" style="animation-delay:${.6 + i * .35}s">${esc(t)}</span>`).join('')}</div>
-<div style="position:relative;display:flex;flex-direction:column;align-items:center;gap:2px"><span class="bigscore" id="bigscore">0</span><span class="muted" style="font-size:14px">objectif ${tgt}</span><div id="burstbox" class="fx burstc" style="top:36px;margin:0"></div></div>
-<div id="verdict" class="hidden" style="display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center"><span style="font-size:24px;font-weight:800">${L.won ? 'Objectif battu' : 'Pas assez'}</span><span class="muted" style="font-size:14px;max-width:300px">${L.won ? (R.bonuses.length >= 5 ? 'Tu as déjà 5 bonus : direct à la manche suivante.' : 'Choisis un bonus pour la manche ' + (R.manche + 1) + '.') : 'Il te manquait ' + Math.max(0, tgt - L.score) + ' points.'}</span></div>
-<button id="vbtn" class="btn btn-red full hidden" style="margin-top:auto" data-a="after">${L.won ? (R.bonuses.length >= 5 ? 'Manche suivante' : 'Choisir un bonus') : 'Voir le bilan'}</button></div>`;
-  } else if (R.phase === 'bonus') {
-    body = `<div class="scroll" style="gap:10px;padding-top:8px"><span style="font-size:24px;font-weight:800">Choisis un bonus</span><span class="muted" style="font-size:14px;margin-bottom:6px">Actif jusqu'à la fin du run · ${R.bonuses.length} / 5 bonus</span>${R.offer.map((k, i) => `<button class="bonus pop" style="animation-delay:${i * .08}s" data-a="bonus" data-v="${k}"><span class="ini">${BON[k][0].replace(/^(Le |La )/, '').charAt(0)}</span><span style="display:flex;flex-direction:column;gap:3px"><span style="font-size:16px;font-weight:700">${BON[k][0]}</span><span class="muted small">${BON[k][1]}</span></span></button>`).join('')}</div>`;
+<div style="position:relative;display:flex;flex-direction:column;align-items:center;gap:2px"><span class="bigscore" id="bigscore">0</span><span class="muted" style="font-size:14px">objectif ${L.tgt}</span><div id="burstbox" class="fx burstc" style="top:36px;margin:0"></div></div>
+<div id="verdict" class="hidden" style="display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center"><span style="font-size:24px;font-weight:800">${L.won ? (L.boss ? 'Boss battu !' : 'Objectif battu') : 'Pas assez'}</span><span class="muted" style="font-size:14px;max-width:300px">${L.won ? '+' + L.gain + ' disques pour la boutique' + (L.boss ? ' (dont +3 pour le boss)' : '') : 'Il te manquait ' + Math.max(0, L.tgt - L.score) + ' points.'}</span></div>
+<button id="vbtn" class="btn btn-red full hidden" style="margin-top:auto" data-a="after">${!L.won ? 'Voir le bilan' : last15 ? 'Fin de la tournée' : 'Aller à la boutique'}</button></div>`;
+  } else if (R.phase === 'shop') {
+    const items = R.shop.map((it, i) => {
+      const full = it.kind === 'bonus' && R.bonuses.length >= RE.maxSlots(R), can = !it.bought && !full && R.disques >= it.price;
+      return `<div class="bonus" style="cursor:default;${it.bought ? 'opacity:.45' : ''}"><span class="ini" style="font-size:${it.kind === 'bonus' ? 22 : 18}px">${it.kind === 'bonus' ? BON[it.k][0].replace(/^(Le |La )/, '').charAt(0) : it.kind === 'level' ? '⬆' : '🎛'}</span><span style="flex:1;display:flex;flex-direction:column;gap:3px;min-width:0"><span style="font-size:15px;font-weight:700">${esc(RE.itemName(it))}</span><span class="muted small">${esc(RE.itemDesc(it))}</span></span><button class="btn btn-sm ${can ? 'btn-red' : 'btn-off'}" data-a="buy" data-v="${i}" ${can ? '' : 'disabled'}>${it.bought ? 'Acheté' : full ? 'Plein' : '💿 ' + it.price}</button></div>`;
+    }).join('');
+    const nextBoss = isBossRound(R.manche + 1);
+    body = `<div class="scroll" style="gap:10px;padding-top:8px">
+<div class="between"><span style="font-size:24px;font-weight:800">Boutique</span><span class="small muted">${R.bonuses.length}/${RE.maxSlots(R)} bonus</span></div>
+<span class="muted small" style="margin-top:-4px">Dépense tes disques : ils ne servent que pendant ce run.</span>
+${items}
+<button class="btn btn-ghost btn-sm" style="align-self:flex-start" data-a="shopreroll" ${R.disques >= RE.priceOf(R, 'reroll') ? '' : 'disabled'}>Nouvelle boutique · 💿 ${RE.priceOf(R, 'reroll')}</button>
+<button class="btn btn-red full" style="margin-top:auto" data-a="nextround">${nextBoss ? 'Affronter le boss · manche ' + (R.manche + 1) : 'Manche ' + (R.manche + 1)}</button></div>`;
+  } else if (R.phase === 'won') {
+    body = `<div class="scroll" style="align-items:center;justify-content:center;text-align:center;gap:14px"><span style="font-size:64px">🏆</span><span style="font-size:40px;font-weight:900;letter-spacing:-1px;line-height:1.05">Tournée gagnée !</span><span class="muted" style="font-size:14px;max-width:290px">Tu as battu les 5 boss. Continue en mode infini pour battre ton record, ou encaisse maintenant.</span><button class="btn btn-red full" style="margin-top:10px" data-a="woninf">Continuer en mode infini</button><button class="btn btn-ghost full" data-a="wonend">Terminer et encaisser</button></div>`;
   } else {
-    const o = R.over;
-    body = `<div class="scroll" style="align-items:center;justify-content:center;text-align:center;gap:12px"><span style="font-size:14px;font-weight:700;color:var(--red2)">Fin du run</span><span style="font-size:40px;font-weight:900;letter-spacing:-1px;line-height:1.05">${R.abandoned ? 'Run abandonné' : 'Manche ' + R.manche + ' atteinte'}</span>${o && o.record_bonus ? '<span style="font-size:14px;font-weight:800;background:var(--red);padding:6px 14px;border-radius:999px">Nouveau record ! +' + o.record_bonus + ' pts</span>' : ''}<span class="muted" style="font-size:14px;max-width:290px">Ton record : manche ${S.profile.record}. 10 points par manche, jusqu'à 100 points par jour. Battre ton record rapporte toujours 50 points en plus.</span><span style="font-size:18px;font-weight:800;background:var(--s2);padding:8px 16px;border-radius:999px;margin-top:4px">${o ? (o.error ? 'Points non enregistrés' : '+' + (o.gain + (o.record_bonus || 0)) + ' pts') : '…'}</span>${o && !o.error && o.capped ? '<span class="small muted">Plafond de 100 points du jour atteint : reviens demain pour en regagner.</span>' : ''}${o && o.error ? `<span class="small" style="color:var(--red2)">${esc(o.error)}</span>` : ''}<button class="btn btn-red full" style="margin-top:14px" data-a="newrun" ${o ? '' : 'disabled'}>Nouveau run</button></div>`;
+    const o = R.over, reached = R.manche;
+    body = `<div class="scroll" style="align-items:center;justify-content:center;text-align:center;gap:12px"><span style="font-size:14px;font-weight:700;color:var(--red2)">Fin du run</span><span style="font-size:40px;font-weight:900;letter-spacing:-1px;line-height:1.05">${R.abandoned ? 'Run abandonné' : R.tourWon && reached > TOUR_LEN ? 'Manche ' + reached + ' 🏆' : 'Manche ' + reached + ' atteinte'}</span><span class="small muted">${reached <= TOUR_LEN ? 'Date ' + dateOf(reached) + ' sur ' + RT.dates : 'Tournée gagnée, puis mode infini'}</span>${o && o.record_bonus ? '<span style="font-size:14px;font-weight:800;background:var(--red);padding:6px 14px;border-radius:999px">Nouveau record ! +' + o.record_bonus + ' pts</span>' : ''}<span class="muted" style="font-size:14px;max-width:290px">Ton record : manche ${S.profile.record}. 10 points par manche, jusqu'à 100 points par jour. Battre ton record rapporte toujours 50 points en plus.</span><span style="font-size:18px;font-weight:800;background:var(--s2);padding:8px 16px;border-radius:999px;margin-top:4px">${o ? (o.error ? 'Points non enregistrés' : '+' + (o.gain + (o.record_bonus || 0)) + ' pts') : '…'}</span>${o && !o.error && o.capped ? '<span class="small muted">Plafond de 100 points du jour atteint : reviens demain pour en regagner.</span>' : ''}${o && o.error ? `<span class="small" style="color:var(--red2)">${esc(o.error)}</span>` : ''}<button class="btn btn-red full" style="margin-top:14px" data-a="newrun" ${o ? '' : 'disabled'}>Nouveau run</button></div>`;
   }
-  return `<div class="screen" id="runscreen">${head}${body}</div>`;
+  return `<div class="screen" id="runscreen">${runHeader(R, tgt, live)}${body}</div>`;
 }
-// Animation du résultat. Elle repart d'elle-même si l'écran est redessiné entre-temps
-// (notification, retour dans l'appli…), et un minuteur de secours affiche toujours le verdict.
+// Animation du résultat. Elle repart d'elle-même si l'écran est redessiné entre-temps,
+// et un minuteur de secours affiche toujours le verdict.
 function animateResult() {
   const R = RUN, L = R && R.last;
   if (!L || R.phase !== 'result') return;
@@ -749,9 +703,9 @@ function animateResult() {
     el.textContent = L.score; el.style.color = L.won ? '#fff' : '#FF5A4A';
     const v = document.getElementById('verdict'), btn = document.getElementById('vbtn');
     if (v) v.classList.remove('hidden'); if (btn) btn.classList.remove('hidden');
-    if (R.resFx) return; // effets et sons une seule fois
+    if (R.resFx) return;
     R.resFx = true;
-    try { if (L.won) sfx.win(L.big); else sfx.lose(); } catch (e) {}
+    try { if (L.won) sfx.win(L.big || L.boss); else sfx.lose(); } catch (e) {}
     const sc = document.getElementById('runscreen');
     if (!sc) return;
     if (L.big || !L.won) { sc.classList.remove('shakeit'); void sc.offsetWidth; sc.classList.add('shakeit'); }
@@ -778,7 +732,7 @@ function finishRun(abandoned = false) {
   const send = () => api.finishRun(R.rid, R.manche, abandoned).then(async (res) => { await refresh().catch(() => {}); done(res); }).catch(e => done({ error: niceError(e) }));
   if (R.rid == null) setTimeout(() => R.rid == null ? done({ error: 'Partie non démarrée côté serveur (connexion ?)' }) : send(), 1500); else send();
 }
-
+function goShop() { const R = RUN; R.shop = RE.shopOffer(R, poolNums()); R.phase = 'shop'; render(); }
 // ================= rendu =================
 let lastView = null;
 function render() {
@@ -852,22 +806,33 @@ const A = {
     try { const g = await api.convert(); await refresh(); S.busy = false; sfx.coins(); toast('+' + g + ' pts'); }
     catch (e) { S.busy = false; toast(niceError(e)); }
   },
-  pick: (n) => { const R = RUN, max = R.bonuses.includes('equipe') ? 4 : 3, i = R.sel.indexOf(n); if (i >= 0) { R.sel.splice(i, 1); sfx.deselect(); } else if (R.sel.length < max) { R.sel.push(n); sfx.select(); } render(); },
-  reroll: () => { if (RUN.rerolls <= 0) return; RUN.rerolls--; drawHand(); render(); },
+  contract: (i) => { const R = RUN; R.contract = R.offers[+i]; if (R.contract.k === 'street') R.disques += 4; sfx.bonus(); R.phase = 'play'; startManche(); render(); },
+  pick: (n) => { const R = RUN, max = RE.handSize(R), i = R.sel.indexOf(n); if (i >= 0) { R.sel.splice(i, 1); sfx.deselect(); } else if (R.sel.length < max) { R.sel.push(n); sfx.select(); } render(); },
+  reroll: () => { const R = RUN; if (R.rerolls <= 0) return; R.rerolls--; R.hand = RE.drawHand(R, poolNums(), !needsSetlist()); R.sel = []; render(); },
   play: () => {
-    const R = RUN, res = calc(R.sel.map(n => BY[n]), R.bonuses, R.ev), tgt = target(R.manche, R.ev);
-    R.last = { score: res.total, won: res.total >= tgt, pops: res.pops, cards: R.sel.slice(), big: res.total >= tgt * 1.5 };
+    const R = RUN, res = calc(R.sel.map(n => BY[n]), R), tgt = target(R), boss = isBossRound(R.manche), won = res.total >= tgt;
+    R.last = { score: res.total, tgt, won, boss, pops: res.pops, cards: R.sel.slice(), big: res.total >= tgt * 1.5, gain: won ? RE.disquesFor(res.total, tgt, boss) : 0 };
+    if (won) R.disques += R.last.gain;
     R.resStart = 0; R.resFx = false; R.phase = 'result'; render();
     sfx.whoosh(); R.last.cards.forEach((_, i) => setTimeout(() => sfx.land(i), 380 + i * 120)); R.last.pops.forEach((_, i) => setTimeout(() => sfx.combo(i), 650 + i * 350));
   },
   after: () => {
     const R = RUN;
     if (!R.last.won) return finishRun();
-    if (R.bonuses.length >= 5) { R.manche++; R.rest = R.manche >= FATIGUE_FROM ? R.last.cards.slice() : []; R.phase = 'play'; deal(); return render(); }
-    R.offer = Object.keys(BON).filter(k => !R.bonuses.includes(k)).sort(() => Math.random() - 0.5).slice(0, 3);
-    R.phase = 'bonus'; render();
+    if (R.manche === TOUR_LEN && !R.tourWon) { R.tourWon = true; R.phase = 'won'; sfx.win(true); return render(); }
+    goShop();
   },
-  bonus: (k) => { sfx.bonus(); const R = RUN; R.bonuses.push(k); R.manche++; R.rest = R.manche >= FATIGUE_FROM ? R.last.cards.slice() : []; R.phase = 'play'; deal(); render(); },
+  buy: (i) => {
+    const R = RUN, it = R.shop[+i];
+    if (!it || it.bought || R.disques < it.price || (it.kind === 'bonus' && R.bonuses.length >= RE.maxSlots(R))) return;
+    R.disques -= it.price; it.bought = true;
+    if (it.kind === 'bonus') R.bonuses.push(it.k); else if (it.kind === 'level') R.lv[it.k]++; else R.remix[it.k] = (R.remix[it.k] || 0) + RT.remixPts;
+    sfx.coins(); render();
+  },
+  shopreroll: () => { const R = RUN, p = RE.priceOf(R, 'reroll'); if (R.disques < p) return; R.disques -= p; sfx.flip(); goShop(); },
+  nextround: () => { const R = RUN; R.rest = R.manche + 1 >= RT.fatigueFrom ? R.last.cards.slice() : []; R.manche++; R.phase = 'play'; startManche(); render(); },
+  woninf: () => goShop(),
+  wonend: () => { RUN.manche++; finishRun(); },
   newrun: () => { if (needsSetlist()) { RUN = null; render(); } else { newRun(); render(); } },
   runstart: () => { newRun(); render(); },
   setedit: () => { SE.sel = null; go('setlist'); },
