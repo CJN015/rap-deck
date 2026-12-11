@@ -636,7 +636,7 @@ function autoSetlist() {
   }
   return best || [];
 }
-const SE = { sel: null };
+const SE = { sel: null, mode: 'note', filter: 'Tout' };
 function comboSummary(arr) {
   const dep = {}; arr.forEach(n => BY[n].dep.split('/').forEach(d => { dep[d] = (dep[d] || 0) + 1; }));
   return Object.entries(dep).filter(e => e[1] >= 2).sort((a, b) => b[1] - a[1]).slice(0, 4).map(e => e[0] + ' ×' + e[1]).join(' · ') || 'aucun combo département';
@@ -654,13 +654,25 @@ ${ok ? `<div class="grid3 wide">${sl.slice().sort((a, b) => BY[a].dep.localeComp
 }
 function viewSetlist() {
   if (!SE.sel) SE.sel = validSetlist().slice();
-  const sel = SE.sel, owned = ownedNums().map(n => BY[n]).sort((a, b) => a.dep.localeCompare(b.dep, 'fr', { numeric: true }) || b.note - a.note);
+  const sel = SE.sel, all = ownedNums().map(n => BY[n]);
+  const key = (c) => SE.mode === 'rar' ? RNAME[c.r] : SE.mode === 'dep' ? c.dep : c.label;
+  const uniq = (a) => a.filter((v, i) => a.indexOf(v) === i);
+  let values = [];
+  if (SE.mode === 'rar') values = ['S', 'L', 'E', 'R', 'C'].filter(r => all.some(c => c.r === r)).map(r => RNAME[r]);
+  if (SE.mode === 'dep') values = uniq(all.flatMap(c => c.dep.split('/'))).sort((a, b) => parseInt(a) - parseInt(b));
+  if (SE.mode === 'lab') values = uniq(all.map(c => c.label)).sort();
+  let owned = all.filter(c => SE.filter === 'Tout' ? true : SE.filter === 'Choisies' ? sel.includes(c.num) : SE.mode === 'dep' ? c.dep.split('/').includes(SE.filter) : key(c) === SE.filter);
+  const cmp = { note: (a, b) => b.note - a.note, rar: (a, b) => RANK[b.r] - RANK[a.r] || b.note - a.note, dep: (a, b) => a.dep.localeCompare(b.dep, 'fr', { numeric: true }) || b.note - a.note, lab: (a, b) => a.label.localeCompare(b.label) || b.note - a.note }[SE.mode];
+  owned = owned.sort(cmp);
+  const modes = [['note', 'Note'], ['rar', 'Rareté'], ['dep', 'Départ.'], ['lab', 'Label']].map(m => `<button class="chip ${SE.mode === m[0] ? 'on' : ''}" data-a="semode" data-v="${m[0]}">${m[1]}</button>`).join('');
+  const chips = ['Tout', 'Choisies'].concat(values).map(v => `<button class="chip line ${SE.filter === v ? 'on' : ''}" data-a="sefilter" data-v="${esc(v)}">${esc(v)}</button>`).join('');
   const grid = owned.map(c => { const on = sel.includes(c.num); return cardMini(c, { tag: 'button', attrs: `data-a="settoggle" data-v="${c.num}" aria-pressed="${on}"`, badge: on ? IC.tick : '', style: on ? 'box-shadow:0 0 0 3px #E63322' : 'opacity:.55' }); }).join('');
   return `<div class="screen"><div style="padding:22px 16px 10px;display:flex;flex-direction:column;gap:12px">
 <div class="between"><h1 class="h1">Ma setlist</h1><button class="btn btn-ghost btn-sm" data-a="setcancel">Annuler</button></div>
 ${budgetBar(sel)}<span class="small muted">Combos : ${comboSummary(sel)}</span>
-<div class="row" style="gap:8px"><button class="chip" data-a="setauto">✨ Setlist auto</button><button class="chip" data-a="setclear">Vider</button></div></div>
-<div class="scroll" style="padding-top:4px;padding-bottom:90px;gap:0"><div class="grid3 wide">${grid}</div></div>
+<div class="row" style="gap:8px"><button class="chip" data-a="setauto">✨ Setlist auto</button><button class="chip" data-a="setclear">Vider</button></div>
+<div class="chips">${modes}</div><div class="chips">${chips}</div></div>
+<div class="scroll" style="padding-top:4px;padding-bottom:90px;gap:0"><div class="grid3 wide">${grid}</div>${owned.length ? '' : '<p class="muted small" style="text-align:center;margin-top:30px">Aucune carte dans ce filtre.</p>'}</div>
 <div style="position:absolute;left:0;right:0;bottom:0;padding:14px 16px 12px;background:linear-gradient(to bottom,rgba(18,18,18,0),#121212 40%)"><button class="btn full ${sel.length >= 5 ? 'btn-red' : 'btn-off'}" data-a="setsave" ${sel.length >= 5 ? '' : 'disabled'}>${sel.length >= 5 ? 'Enregistrer (' + sel.length + ' cartes)' : 'Choisis au moins 5 cartes'}</button></div>
 </div>`;
 }
@@ -866,6 +878,8 @@ const A = {
     else { sel.push(n); sfx.select(); }
     render();
   },
+  semode: (v) => { SE.mode = v; SE.filter = 'Tout'; render(); },
+  sefilter: (v) => { SE.filter = v; render(); },
   setauto: () => { SE.sel = autoSetlist(); sfx.bonus(); render(); },
   setclear: () => { SE.sel = []; render(); },
   setsave: async () => {
