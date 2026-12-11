@@ -126,13 +126,18 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- 7. Tirage d'une carte (taux : C 62 / R 27 / E 9 / L 1,8 / S 0,2)
+-- 7. Tirage d'une carte
+--    cartes 1 à 4 : C 64 / R 27 / E 8 / L 0,8 / S 0,2
+--    5e carte (Rare ou mieux) : R 75 / E 21 / L 3,3 / S 0,7
 create or replace function public._draw(guaranteed boolean) returns text
 language plpgsql volatile set search_path = public as $$
 declare r numeric := random() * 100; rar char(1);
 begin
-  if guaranteed then r := 62 + random() * 38; end if;
-  rar := case when r < 62 then 'C' when r < 89 then 'R' when r < 98 then 'E' when r < 99.8 then 'L' else 'S' end;
+  if guaranteed then
+    rar := case when r < 75 then 'R' when r < 96 then 'E' when r < 99.3 then 'L' else 'S' end;
+  else
+    rar := case when r < 64 then 'C' when r < 91 then 'R' when r < 99 then 'E' when r < 99.8 then 'L' else 'S' end;
+  end if;
   return (select num from public.cards where rarity = rar order by random() limit 1);
 end $$;
 revoke all on function public._draw(boolean) from public, anon, authenticated;

@@ -74,8 +74,8 @@ function demoApi() {
   const save = () => put(mem);
   const VAL = { C: 5, R: 10, E: 25, L: 60, S: 100 };
   const draw = (g) => {
-    let r = Math.random() * 100; if (g) r = 62 + Math.random() * 38;
-    const rar = r < 62 ? 'C' : r < 89 ? 'R' : r < 98 ? 'E' : r < 99.8 ? 'L' : 'S';
+    const r = Math.random() * 100;
+    const rar = g ? (r < 75 ? 'R' : r < 96 ? 'E' : r < 99.3 ? 'L' : 'S') : (r < 64 ? 'C' : r < 91 ? 'R' : r < 99 ? 'E' : r < 99.8 ? 'L' : 'S');
     const pool = CARDS.filter(c => c.r === rar); return pool[Math.floor(Math.random() * pool.length)].num;
   };
   const wait = (v) => new Promise(r => setTimeout(() => r(v), 250));
