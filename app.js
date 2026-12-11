@@ -799,7 +799,9 @@ function render() {
   // garde la position de défilement sur un même écran
   const sc = $app.querySelector('.scroll'), top = sc && lastView === S.view ? sc.scrollTop : 0;
   const keepInput = S.view === 'auth' ? { p: (document.getElementById('pseudo') || {}).value, w: (document.getElementById('pw') || {}).value } : null;
+  const chipScroll = lastView === S.view ? [...$app.querySelectorAll('.chips')].map(r => r.scrollLeft) : [];
   $app.innerHTML = html;
+  $app.querySelectorAll('.chips').forEach((r, i) => { if (chipScroll[i]) r.scrollLeft = chipScroll[i]; });
   lastView = S.view;
   const sc2 = $app.querySelector('.scroll'); if (sc2 && top) sc2.scrollTop = top;
   if (keepInput) { if (keepInput.p) document.getElementById('pseudo').value = keepInput.p; if (keepInput.w) document.getElementById('pw').value = keepInput.w; }
