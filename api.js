@@ -9,6 +9,8 @@ const ERR = {
   pseudo_introuvable: "Aucun joueur avec ce pseudo.",
   soi_meme: "Tu ne peux pas t'ajouter toi-même.",
   deja_demande: "Demande déjà envoyée.",
+  deja_obtenu: "Succès déjà récupéré.",
+  pas_encore: "Ce succès n'est pas encore débloqué.",
   deja_recu: "Tu as déjà reçu ton pack de bienvenue.",
   pas_de_bonus: "Tu n'as pas de booster bonus.",
   pas_assez_de_points: "Il te faut 100 points.",
@@ -63,6 +65,8 @@ function realApi() {
     startRun: () => rpc('start_run'),
     async me() { await ready; const { data } = await sb.auth.getSession(); return data.session ? data.session.user.id : null; },
     leaderboard: () => rpc('leaderboard'),
+    async achievements() { await ready; const { data: u } = await sb.auth.getUser(); const { data, error } = await sb.from('achievements_claimed').select('code').eq('user_id', u.user.id); if (error) throw error; return data.map(x => x.code); },
+    claim: (code) => rpc('claim_achievement', { code }),
     friends: () => rpc('my_friends'),
     friendRequest: (target) => rpc('friend_request', { target }),
     friendRespond: (other, accept) => rpc('friend_respond', { other, accept }),
@@ -103,6 +107,8 @@ function demoApi() {
       p.points += gain; p.mg_pts = used + gain; p.mg_pts_day = today; p[key] = Math.max(old, score); save();
       return wait({ gain, capped: gain < pts, best: p[key], new_best: score > old });
     },
+    async achievements() { return wait(mem.claimed || []); },
+    async claim(code) { const { ACHIEVEMENTS } = await import('./achievements.js'); const A = ACHIEVEMENTS.find(x => x.code === code); mem.claimed = (mem.claimed || []).concat([code]); mem.profile.points += A.reward; save(); return wait(A.reward); },
     async friends() { return wait([{ id: 'a', pseudo: 'Nassim94', status: 'accepted', incoming: false }, { id: 'b', pseudo: 'Yanis', status: 'pending', incoming: true }]); },
     async friendRequest(t) { if (t.toLowerCase() === mem.profile.pseudo.toLowerCase()) throw new Error('soi_meme'); throw new Error('pseudo_introuvable'); },
     async friendRespond() { return wait(null); },

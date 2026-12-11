@@ -3,6 +3,7 @@ import { CARDS } from './cards.js';
 import { api, DEMO, niceError, parisDay, prevDay } from './api.js';
 import { sfx, isMuted, setMuted, unlock } from './sfx.js';
 import { ARTISTS, loadPool, shuffle } from './deezer.js';
+import { ACHIEVEMENTS } from './achievements.js';
 
 const $app = document.getElementById('app');
 const BY = Object.fromEntries(CARDS.map(c => [c.num, c]));
@@ -72,18 +73,33 @@ async function refresh() {
   S.profile = profile;
   S.counts = Object.fromEntries(rows.map(r => [r.card_num, r.qty]));
   S.friends = await api.friends().catch(() => S.friends || []);
+  S.claimed = await api.achievements().catch(() => S.claimed || []);
   S.recent = rows.slice().sort((a, b) => (b.last_at || '').localeCompare(a.last_at || '')).slice(0, 3).map(r => r.card_num);
 }
 function toast(msg) { S.toast = { msg, id: Date.now() }; render(); setTimeout(() => { if (S.toast && Date.now() - S.toast.id >= 2100) { S.toast = null; render(); } }, 2200); }
 function go(view) { if (!['bt', 'pf', 'ps'].includes(view)) stopGame(); S.view = view; S.sheet = false; col.detail = null; render(); const sc = $app.querySelector('.scroll'); if (sc) sc.scrollTop = 0; }
 
 // ================= écrans =================
+function achProgress(a) {
+  const p = S.profile || {}, owned = S.counts || {};
+  let have = 0, need = 0;
+  if (a.type === 'set') { need = a.req.length; have = a.req.filter(n => owned[n]).length; }
+  else {
+    need = a.req;
+    if (a.type === 'cards') have = Object.keys(owned).length;
+    else if (a.type === 'friends') have = (S.friends || []).filter(f => f.status === 'accepted').length;
+    else if (a.type === 'streak') have = streakInfo().streak;
+    else have = p[a.type] || 0;
+  }
+  return { have: Math.min(have, need), need, done: have >= need, claimed: (S.claimed || []).includes(a.code) };
+}
+const claimable = () => ACHIEVEMENTS.filter(a => { const r = achProgress(a); return r.done && !r.claimed; });
 const pendingIn = () => (S.friends || []).filter(f => f.status === 'pending' && f.incoming).length;
 function nav() {
   const v = S.view, t = (id, icon, label) => `<button data-a="nav" data-v="${id}" class="${v === id ? 'on' : ''}" ${v === id ? 'aria-current="page"' : ''}>${icon}${label}</button>`;
   const gv = ['games', 'run', 'bt', 'pf', 'ps'].includes(v);
   const jeux = `<button data-a="nav" data-v="games" class="${gv ? 'on' : ''}" ${gv ? 'aria-current="page"' : ''}>${IC.run()}Jeux</button>`;
-  return `<nav class="nav">${t('home', IC.home(v === 'home'), 'Accueil')}${jeux}${t('collection', IC.coll(v === 'collection'), 'Collection')}${t('rank', IC.trophy(), 'Classement' + (pendingIn() ? ' <i class="ndot"></i>' : ''))}</nav>`;
+  return `<nav class="nav">${t('home', IC.home(v === 'home'), 'Accueil')}${jeux}${t('collection', IC.coll(v === 'collection' || v === 'succes'), 'Collection' + (claimable().length ? ' <i class="ndot"></i>' : ''))}${t('rank', IC.trophy(), 'Classement' + (pendingIn() ? ' <i class="ndot"></i>' : ''))}</nav>`;
 }
 
 // ---------- connexion ----------
@@ -175,7 +191,7 @@ function viewCollection() {
   const chips = col.mode === 'num' ? '' : `<div class="chips">${['Tout'].concat(values).map(v => `<button class="chip line ${col.filter === v ? 'on' : ''}" data-a="cfilter" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>`;
   return `<div class="screen">
 <div style="padding:22px 16px 10px;display:flex;flex-direction:column;gap:14px">
-<div class="between"><h1 class="h1">Collection</h1><span class="pill">${p.points} pts</span></div>
+<div class="between"><h1 class="h1">Collection</h1><div class="row" style="gap:8px"><button class="pill" style="border:0;color:#fff;position:relative;${claimable().length ? 'background:var(--red)' : ''}" data-a="nav" data-v="succes">🏅 Succès${claimable().length ? ' · ' + claimable().length : ''}</button><span class="pill">${p.points} pts</span></div></div>
 <div style="display:flex;flex-direction:column;gap:6px"><div class="between small"><span class="muted">Série 1 · <b style="color:#fff">${mine.length}</b> / 51 cartes</span><span class="muted">${pct} %</span></div><div class="bar"><i style="width:${pct}%"></i></div><div class="between" style="font-size:12px;font-weight:600">${rc}</div></div>
 <div class="chips">${modes}</div>${chips}
 </div>
@@ -231,6 +247,26 @@ function viewPlayer() {
   return `<div class="screen" style="position:absolute;inset:0;z-index:35;animation:fade .2s"><div class="scroll">
 <div class="between"><div style="display:flex;align-items:center;gap:12px;min-width:0"><span class="lbav" style="width:48px;height:48px;border-radius:50%;background:var(--red);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;text-transform:uppercase">${esc(r.pseudo.charAt(0))}</span><span style="display:flex;flex-direction:column;min-width:0"><span style="font-size:24px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.pseudo)}</span><span class="small muted">${r.cards != null ? r.cards + '/51 cartes · record manche ' + r.record + ' · série ' + r.streak + ' j' : ''}</span></span></div><button class="btn btn-ghost btn-sm" data-a="lbclose">Fermer</button></div>
 ${counts ? `<div class="grid3 wide">${grid}</div>` : '<p class="muted">Chargement…</p>'}
+</div></div>`;
+}
+
+// ---------- succès ----------
+function viewSucces() {
+  const groups = [['set', 'Sous-collections'], ['rar', 'Raretés'], ['prog', 'Progression']];
+  const total = ACHIEVEMENTS.length, got = ACHIEVEMENTS.filter(a => achProgress(a).claimed).length;
+  const item = (a) => {
+    const r = achProgress(a), pct = Math.round(r.have / r.need * 100);
+    const minis = a.type === 'set' && a.req.length <= 10 ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${a.req.map(n => { const c = BY[n], own = S.counts[n]; return own ? `<span style="width:30px;height:42px;border-radius:4px;overflow:hidden;border:1.5px solid ${TH[c.r].accent};position:relative;background:${TH[c.r].mini}">${photo(c, false, 30, TH[c.r].silM, '')}</span>` : '<span style="width:30px;height:42px;border-radius:4px;border:1px dashed var(--s3);display:flex;align-items:center;justify-content:center;color:var(--s3);font-weight:800">?</span>'; }).join('')}</div>` : '';
+    const btn = r.claimed ? '<span class="small" style="font-weight:800;color:var(--t2)">✓ Obtenu</span>' : r.done ? `<button class="btn btn-red btn-sm" data-a="claim" data-v="${a.code}">+${a.reward} pts</button>` : `<span class="small muted">+${a.reward} pts</span>`;
+    const val = a.type === 'set' || a.type === 'cards' || a.type === 'friends' ? r.have + '/' + r.need : (a.type === 'record' ? 'manche ' + r.have + '/' + r.need : r.have + '/' + r.need);
+    return `<div class="tile" style="display:flex;flex-direction:column;gap:8px;${r.claimed ? 'opacity:.6' : r.done ? 'box-shadow:0 0 0 2px var(--red)' : ''}">
+<div class="between" style="gap:10px"><span style="display:flex;flex-direction:column;gap:2px;min-width:0"><b style="font-size:16px">${r.claimed ? '🏅 ' : ''}${esc(a.name)}</b><span class="small muted">${esc(a.desc)}</span></span>${btn}</div>
+${minis}<div class="between small muted" style="gap:10px"><span class="bar" style="flex:1;height:4px"><i style="width:${pct}%"></i></span><span>${val}</span></div></div>`;
+  };
+  return `<div class="screen"><div class="scroll">
+<div class="between"><h1 class="h1">Succès</h1><button class="btn btn-ghost btn-sm" data-a="nav" data-v="collection">Collection</button></div>
+<span class="small muted" style="margin-top:-10px">${got}/${total} obtenus · ${claimable().length ? claimable().length + ' à récupérer' : 'complète des sous-collections pour gagner des points'}</span>
+${groups.map(g => `<div style="display:flex;flex-direction:column;gap:10px"><span class="h2">${g[1]}</span>${ACHIEVEMENTS.filter(a => a.group === g[0]).map(item).join('')}</div>`).join('')}
 </div></div>`;
 }
 
@@ -662,6 +698,7 @@ function render() {
   else if (S.view === 'rank') html = viewRank() + nav();
   else if (S.view === 'games') html = viewGames() + nav();
   else if (S.view === 'friends') html = viewFriends() + nav();
+  else if (S.view === 'succes') html = viewSucces() + nav();
   else if (['bt', 'pf', 'ps'].includes(S.view)) html = (G ? viewGame() : viewGames()) + nav();
   else if (S.view === 'booster') html = viewBooster();
   if (S.toast) html += `<div class="toast" data-id="${S.toast.id}">${esc(S.toast.msg)}</div>`;
@@ -680,6 +717,7 @@ const A = {
   nav: (v) => { if (v === 'rank') { LB.player = null; loadLB(); } if (v === 'friends' || v === 'rank') { S.ferr = ''; api.friends().then(f => { S.friends = f; render(); }).catch(() => {}); } go(v); },
   lbtab: (v) => { LB.tab = v; render(); },
   lbscope: (v) => { LB.scope = v; render(); },
+  claim: async (code) => { if (S.busy) return; S.busy = true; try { const g = await api.claim(code); await refresh(); sfx.coins(); S.busy = false; toast('Succès débloqué · +' + g + ' pts'); } catch (e) { S.busy = false; toast(niceError(e)); } },
   fadd: () => { const v = (document.getElementById('fpseudo') || {}).value || ''; if (!v.trim()) return; friendAction(async () => { const r = await api.friendRequest(v.trim()); S.fmsg = r; }, 'Demande envoyée'); },
   faccept: (id) => friendAction(() => api.friendRespond(id, true), 'Ami ajouté'),
   frefuse: (id) => friendAction(() => api.friendRespond(id, false)),

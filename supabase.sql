@@ -354,3 +354,60 @@ $$;
 
 revoke all on function public.friend_request(text), public.friend_respond(uuid, boolean), public.friend_remove(uuid), public.my_friends() from public, anon;
 grant execute on function public.friend_request(text), public.friend_respond(uuid, boolean), public.friend_remove(uuid), public.my_friends() to authenticated;
+
+-- 13. Succès et sous-collections : chaque succès se récupère une fois, le serveur vérifie la condition
+create table if not exists public.achievements_claimed (
+  user_id uuid not null references public.profiles on delete cascade,
+  code text not null,
+  claimed_at timestamptz not null default now(),
+  primary key (user_id, code)
+);
+alter table public.achievements_claimed enable row level security;
+drop policy if exists "succès lisibles" on public.achievements_claimed;
+create policy "succès lisibles" on public.achievements_claimed for select using (true);
+
+create or replace function public.claim_achievement(code text) returns int
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); p public.profiles; ok boolean := false; reward int := 0;
+begin
+  if uid is null then raise exception 'non_connecte'; end if;
+  select * into p from public.profiles where id = uid for update;
+  if exists (select 1 from public.achievements_claimed a where a.user_id = uid and a.code = claim_achievement.code) then raise exception 'deja_obtenu'; end if;
+  case code
+    when 'marseille' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['002','009','029','037'])) >= 4; reward := 100;
+    when 'nord' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['017','034','038'])) >= 3; reward := 75;
+    when 'paris' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['015','022','028','041','051'])) >= 5; reward := 100;
+    when 'd77' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['025','044','050'])) >= 3; reward := 75;
+    when 'd91' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['004','005','018','024','027','030','039'])) >= 7; reward := 150;
+    when 'd92' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['003','013','020','031','043','046','047'])) >= 7; reward := 150;
+    when 'd93' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['007','008','011','012','020','021','023','026','033','049'])) >= 10; reward := 200;
+    when 'd94' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['006','019','035','036','042','048'])) >= 6; reward := 150;
+    when 'd95' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['032','045'])) >= 2; reward := 50;
+    when 'rec118' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['004','015','026'])) >= 3; reward := 75;
+    when 'solo' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['016','014','040','010'])) >= 4; reward := 100;
+    when 'legend' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['002','003','004'])) >= 3; reward := 300;
+    when 'secret' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['001'])) >= 1; reward := 300;
+    when 'epic' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['005','006','007','008','009','010','011'])) >= 7; reward := 200;
+    when 'rare' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['012','013','014','015','016','017','018','019','020','021','022','023','024','025'])) >= 14; reward := 150;
+    when 'common' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['026','027','028','029','030','031','032','033','034','035','036','037','038','039','040','041','042','043','044','045','046','047','048','049','050','051'])) >= 26; reward := 100;
+    when 'full' then ok := (select count(*) from public.collection c where c.user_id = uid and c.card_num = any(array['001','002','003','004','005','006','007','008','009','010','011','012','013','014','015','016','017','018','019','020','021','022','023','024','025','026','027','028','029','030','031','032','033','034','035','036','037','038','039','040','041','042','043','044','045','046','047','048','049','050','051'])) >= 51; reward := 1000;
+    when 'col10' then ok := (select count(*) from public.collection c where c.user_id = uid) >= 10; reward := 25;
+    when 'col25' then ok := (select count(*) from public.collection c where c.user_id = uid) >= 25; reward := 50;
+    when 'col40' then ok := (select count(*) from public.collection c where c.user_id = uid) >= 40; reward := 100;
+    when 'run5' then ok := p.record >= 5; reward := 25;
+    when 'run10' then ok := p.record >= 10; reward := 75;
+    when 'run15' then ok := p.record >= 15; reward := 150;
+    when 'streak7' then ok := (p.streak >= 7 and p.last_daily >= (now() at time zone 'Europe/Paris')::date - 1); reward := 75;
+    when 'bt1500' then ok := p.bt_best >= 1500; reward := 50;
+    when 'pf1500' then ok := p.pf_best >= 1500; reward := 50;
+    when 'ps10' then ok := p.ps_best >= 10; reward := 50;
+    when 'friend1' then ok := (select count(*) from public.friendships f where f.status = 'accepted' and uid in (f.requester, f.addressee)) >= 1; reward := 25;
+    else raise exception 'succes_inconnu';
+  end case;
+  if not coalesce(ok, false) then raise exception 'pas_encore'; end if;
+  insert into public.achievements_claimed (user_id, code) values (uid, code);
+  update public.profiles set points = points + reward where id = uid;
+  return reward;
+end $$;
+revoke all on function public.claim_achievement(text) from public, anon;
+grant execute on function public.claim_achievement(text) to authenticated;
