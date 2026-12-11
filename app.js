@@ -558,22 +558,36 @@ function setProxy(set) {
   cs.forEach(c => { if (isLone(c)) v += c.note * 0.5; });
   return v;
 }
+// Setlist auto : à chaque appui, un thème différent (un département ou un label que tu as en nombre),
+// ou une setlist « équilibrée » sans thème. On garde ensuite une des meilleures, pas toujours la même.
+function autoThemes() {
+  const owned = ownedNums(), dep = {}, lab = {};
+  owned.forEach(n => { const c = BY[n]; c.dep.split('/').forEach(d => { dep[d] = (dep[d] || 0) + 1; }); lab[c.label] = (lab[c.label] || 0) + 1; });
+  return [...Object.entries(dep).filter(e => e[1] >= 3).map(e => ({ t: 'dep', v: e[0] })), ...Object.entries(lab).filter(e => e[1] >= 3).map(e => ({ t: 'lab', v: e[0] }))];
+}
 function autoSetlist() {
   const owned = ownedNums(), size = Math.min(SET_MAX, owned.length);
-  let best = null, bp = -1;
+  const themes = autoThemes().filter(x => !SE.theme || x.v !== SE.theme.v);
+  const theme = themes.length && Math.random() < 0.8 ? themes[Math.floor(Math.random() * themes.length)] : null;
+  const fits = (n) => theme && (theme.t === 'dep' ? BY[n].dep.split('/').includes(theme.v) : BY[n].label === theme.v);
+  const score = (set) => setProxy(set) + (theme ? set.filter(fits).length * 30 : 0);
+  const found = [];
   for (let t = 0; t < 30; t++) {
     let set = shuffle(owned).slice(0, size), g = 0;
     while (setCost(set) > BUDGET && g++ < 200) { set.sort((a, b) => BY[b].note - BY[a].note); const out = set[0], cand = owned.filter(n => !set.includes(n) && BY[n].note < BY[out].note); if (!cand.length) break; set[0] = cand[Math.floor(Math.random() * cand.length)]; }
     for (let it = 0; it < 500; it++) {
       const cand = owned.filter(n => !set.includes(n)); if (!cand.length) break;
       const ns = set.slice(); ns[Math.floor(Math.random() * size)] = cand[Math.floor(Math.random() * cand.length)];
-      if (setCost(ns) <= BUDGET && setProxy(ns) >= setProxy(set)) set = ns;
+      if (setCost(ns) <= BUDGET && score(ns) >= score(set)) set = ns;
     }
-    if (setCost(set) <= BUDGET && setProxy(set) > bp) { bp = setProxy(set); best = set; }
+    if (setCost(set) <= BUDGET) found.push({ set, v: score(set) });
   }
-  return best || [];
+  if (!found.length) return [];
+  const top = Math.max(...found.map(f => f.v)), good = found.filter(f => f.v >= top * 0.93);
+  SE.theme = theme || { t: 'mix', v: '' };
+  return good[Math.floor(Math.random() * good.length)].set;
 }
-const SE = { sel: null, mode: 'note', filter: 'Tout' };
+const SE = { sel: null, mode: 'note', filter: 'Tout', theme: null };
 function comboSummary(arr) {
   const dep = {}; arr.forEach(n => BY[n].dep.split('/').forEach(d => { dep[d] = (dep[d] || 0) + 1; }));
   return Object.entries(dep).filter(e => e[1] >= 2).sort((a, b) => b[1] - a[1]).slice(0, 4).map(e => e[0] + ' ×' + e[1]).join(' · ') || 'aucun combo département';
@@ -607,7 +621,7 @@ function viewSetlist() {
   return `<div class="screen"><div style="padding:22px 16px 10px;display:flex;flex-direction:column;gap:12px">
 <div class="between"><h1 class="h1">Ma setlist</h1><button class="btn btn-ghost btn-sm" data-a="setcancel">Annuler</button></div>
 ${budgetBar(sel)}<span class="small muted">Combos : ${comboSummary(sel)}</span>
-<div class="row" style="gap:8px"><button class="chip" data-a="setauto">✨ Setlist auto</button><button class="chip" data-a="setclear">Vider</button></div>
+<div class="row" style="gap:8px"><button class="chip" data-a="setauto">✨ Setlist auto</button><button class="chip" data-a="setclear">Vider</button>${SE.theme ? `<span class="small muted" style="align-self:center">${SE.theme.t === 'mix' ? 'Setlist équilibrée' : 'Thème : ' + esc(SE.theme.t === 'dep' ? (/^\d/.test(SE.theme.v) ? 'le ' + SE.theme.v : SE.theme.v) : SE.theme.v)} · réappuie pour une autre</span>` : ''}</div>
 <div class="chips">${modes}</div><div class="chips">${chips}</div></div>
 <div class="scroll" style="padding-top:4px;padding-bottom:90px;gap:0"><div class="grid3 wide">${grid}</div>${owned.length ? '' : '<p class="muted small" style="text-align:center;margin-top:30px">Aucune carte dans ce filtre.</p>'}</div>
 <div style="position:absolute;left:0;right:0;bottom:0;padding:14px 16px 12px;background:linear-gradient(to bottom,rgba(18,18,18,0),#121212 40%)"><button class="btn full ${sel.length >= 5 ? 'btn-red' : 'btn-off'}" data-a="setsave" ${sel.length >= 5 ? '' : 'disabled'}>${sel.length >= 5 ? 'Enregistrer (' + sel.length + ' cartes)' : 'Choisis au moins 5 cartes'}</button></div>
@@ -848,7 +862,7 @@ const A = {
   semode: (v) => { SE.mode = v; SE.filter = 'Tout'; render(); },
   sefilter: (v) => { SE.filter = v; render(); },
   setauto: () => { SE.sel = autoSetlist(); sfx.bonus(); render(); },
-  setclear: () => { SE.sel = []; render(); },
+  setclear: () => { SE.sel = []; SE.theme = null; render(); },
   setsave: async () => {
     if (S.busy) return; S.busy = true;
     try { await api.saveSetlist(SE.sel); await refresh(); S.busy = false; SE.sel = null; RUN = null; go('run'); toast('Setlist enregistrée'); }
