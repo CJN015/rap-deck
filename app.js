@@ -1,6 +1,7 @@
 // ================= RAP DECK – application =================
 import { CARDS } from './cards.js';
 import { api, DEMO, niceError, parisDay, prevDay } from './api.js';
+import { sfx, isMuted, setMuted, unlock } from './sfx.js';
 
 const $app = document.getElementById('app');
 const BY = Object.fromEntries(CARDS.map(c => [c.num, c]));
@@ -123,7 +124,7 @@ function viewHome() {
     ? `<div class="grid3">${S.recent.map(n => cardMini(BY[n], { tag: 'button', attrs: `data-a="detail" data-v="${n}"` })).join('')}</div>`
     : `<p class="muted small" style="margin:0">Ouvre ton premier booster pour commencer ta collection.</p>`;
   return `<div class="screen"><div class="scroll">
-<div class="between"><div class="row" style="gap:10px"><button class="avatar" data-a="sheet" aria-label="Mon compte">${esc(p.pseudo.charAt(0))}</button><span style="font-size:26px;font-weight:800;letter-spacing:-.5px">${greet}</span></div><span class="pill">${p.points} pts</span></div>
+<div class="between"><div class="row" style="gap:10px"><button class="avatar" data-a="sheet" aria-label="Mon compte">${esc(p.pseudo.charAt(0))}</button><span style="font-size:26px;font-weight:800;letter-spacing:-.5px">${greet}</span></div><div class="row" style="gap:8px"><button data-a="mute" aria-label="${isMuted() ? 'Activer le son' : 'Couper le son'}" style="width:34px;height:34px;border-radius:50%;border:0;background:rgba(0,0,0,.35);color:#fff;display:flex;align-items:center;justify-content:center">${isMuted() ? '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>' : '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>'}</button><span class="pill">${p.points} pts</span></div></div>
 <div class="hero"><div class="minipack" aria-hidden="true"><div class="band"></div><div class="lg"><b>RAP</b><b>DECK</b></div><div class="ft"></div></div><div style="flex:1;display:flex;flex-direction:column;gap:6px">${hero}</div></div>
 ${p.bonus_boosters > 0 ? `<div class="tile buyrow" style="background:#3A1410"><span class="packicon" aria-hidden="true"></span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:700">Booster bonus${p.bonus_boosters > 1 ? ' ×' + p.bonus_boosters : ''}</span><span class="small muted">Gagné grâce à ta série de 7 jours</span></span><button class="btn btn-red btn-sm" data-a="open" data-v="bonus">Ouvrir</button></div>` : ''}
 <div style="display:flex;flex-direction:column;gap:10px"><div class="between" style="align-items:baseline"><span class="h2">Série de ${streak} jour${streak > 1 ? 's' : ''}</span><span class="small muted">${streakTxt}</span></div><div class="days">${days}</div></div>
@@ -137,7 +138,7 @@ ${p.bonus_boosters > 0 ? `<div class="tile buyrow" style="background:#3A1410"><s
 }
 function sheet() {
   if (!S.sheet) return '';
-  return `<div class="sheet" data-a="closesheet"><div data-stop="1"><span class="h2">${esc(S.profile.pseudo)}</span><span class="small muted">Record : manche ${S.profile.record} · ${Object.keys(S.counts).length}/51 cartes</span><button class="btn btn-ghost full" data-a="logout">Se déconnecter</button><button class="btn full" style="background:none;color:var(--t2)" data-a="closesheet">Fermer</button></div></div>`;
+  return `<div class="sheet" data-a="closesheet"><div data-stop="1"><span class="h2">${esc(S.profile.pseudo)}</span><span class="small muted">Record : manche ${S.profile.record} · ${Object.keys(S.counts).length}/51 cartes</span><button class="btn btn-ghost full" data-a="mute">${isMuted() ? 'Son coupé · activer' : 'Son activé · couper'}</button><button class="btn btn-ghost full" data-a="logout">Se déconnecter</button><button class="btn full" style="background:none;color:var(--t2)" data-a="closesheet">Fermer</button></div></div>`;
 }
 
 // ---------- collection ----------
@@ -231,7 +232,7 @@ function startBooster(kind) {
     const cartes = res.cartes.map(x => ({ ...BY[x.num], nouvelle: x.nouvelle }));
     cartes.sort((a, b) => RANK[a.r] - RANK[b.r]);
     me.result = { cartes, bonus: res.bonus_gagne };
-    if (me.waiting) { me.waiting = false; me.step = 1; render(); }
+    if (me.waiting) { me.waiting = false; me.step = 1; cardIn(); render(); }
   }).catch(e => { me.error = niceError(e); render(); });
   go('booster');
 }
@@ -278,13 +279,14 @@ ${r.bonus ? '<div class="tile" style="background:#3A1410;font-weight:700">Série
 <div style="margin-top:auto;display:flex;flex-direction:column;gap:10px"><button class="btn btn-red full" data-a="nav" data-v="collection">Voir ma collection</button><button class="btn btn-ghost full" data-a="nav" data-v="home">Retour à l'accueil</button></div>
 </div></div>`;
 }
+function cardIn() { const c = B.result.cartes[B.step - 1]; sfx.flip(); if (c.r === 'L' || c.r === 'S') sfx.rumble(c.r); }
 function tear() {
   if (!B || B.tearing) return;
-  B.tearing = true; render();
+  B.tearing = true; sfx.tear(); render();
   setTimeout(() => {
     if (!B) return;
     B.tearing = false;
-    if (B.result) { B.step = 1; B.phase = 'back'; } else B.waiting = true;
+    if (B.result) { B.step = 1; B.phase = 'back'; cardIn(); } else B.waiting = true;
     render();
   }, 1150);
 }
@@ -297,6 +299,7 @@ function bindPack() {
   z.addEventListener('pointermove', (e) => {
     if (!drag) return;
     const p = Math.max(0, ratio(e) - start) / Math.max(0.2, 1 - start);
+    if (p > cut + 0.04) sfx.cutGrain(p);
     if (p > cut) { cut = p; bar.style.width = `calc((100% - 28px) * ${Math.min(1, p).toFixed(3)})`; }
     if (p >= 0.88) { drag = false; bar.style.width = 'calc(100% - 28px)'; tear(); }
   });
@@ -430,8 +433,10 @@ function animateResult() {
     if (!document.body.contains(el)) return;
     const k = Math.min(1, Math.max(0, (now - t0 - delay) / dur));
     el.textContent = Math.round(L.score * (1 - Math.pow(1 - k, 3)));
+    if (k > 0 && k < 1 && (step.n = (step.n || 0) + 1) % 3 === 0) sfx.tick(k);
     if (k < 1) return requestAnimationFrame(step);
     el.style.color = L.won ? '#fff' : '#FF5A4A';
+    if (L.won) sfx.win(L.big); else sfx.lose();
     document.getElementById('verdict').classList.remove('hidden');
     document.getElementById('vbtn').classList.remove('hidden');
     const sc = document.getElementById('runscreen');
@@ -486,9 +491,9 @@ const A = {
   open: (kind) => startBooster(kind),
   tear: () => tear(),
   bnext: () => {
-    if (B.phase === 'back') B.phase = 'face';
-    else if (B.step < 5) { B.step++; B.phase = 'back'; }
-    else { B.step = 6; refresh().then(render).catch(() => {}); }
+    if (B.phase === 'back') { B.phase = 'face'; sfx.reveal(B.result.cartes[B.step - 1].r); }
+    else if (B.step < 5) { B.step++; B.phase = 'back'; cardIn(); }
+    else { B.step = 6; sfx.summary(); refresh().then(render).catch(() => {}); }
     render();
   },
   bhome: () => { refresh().catch(() => {}).then(() => go('home')); },
@@ -498,15 +503,16 @@ const A = {
   cfilter: (v) => { col.filter = v; render(); },
   convert: async () => {
     if (S.busy) return; S.busy = true;
-    try { const g = await api.convert(); await refresh(); S.busy = false; toast('+' + g + ' pts'); }
+    try { const g = await api.convert(); await refresh(); S.busy = false; sfx.coins(); toast('+' + g + ' pts'); }
     catch (e) { S.busy = false; toast(niceError(e)); }
   },
-  pick: (n) => { const R = RUN, max = R.bonuses.includes('equipe') ? 4 : 3, i = R.sel.indexOf(n); if (i >= 0) R.sel.splice(i, 1); else if (R.sel.length < max) R.sel.push(n); render(); },
+  pick: (n) => { const R = RUN, max = R.bonuses.includes('equipe') ? 4 : 3, i = R.sel.indexOf(n); if (i >= 0) { R.sel.splice(i, 1); sfx.deselect(); } else if (R.sel.length < max) { R.sel.push(n); sfx.select(); } render(); },
   reroll: () => { if (RUN.rerolls <= 0) return; RUN.rerolls--; drawHand(); render(); },
   play: () => {
     const R = RUN, res = calc(R.sel.map(n => BY[n]), R.bonuses, R.ev), tgt = target(R.manche, R.ev);
     R.last = { score: res.total, won: res.total >= tgt, pops: res.pops, cards: R.sel.slice(), big: res.total >= tgt * 1.5 };
     R.phase = 'result'; render(); animateResult();
+    sfx.whoosh(); R.last.cards.forEach((_, i) => setTimeout(() => sfx.land(i), 380 + i * 120)); R.last.pops.forEach((_, i) => setTimeout(() => sfx.combo(i), 650 + i * 350));
   },
   after: () => {
     const R = RUN;
@@ -515,9 +521,10 @@ const A = {
     R.offer = Object.keys(BON).filter(k => !R.bonuses.includes(k)).sort(() => Math.random() - 0.5).slice(0, 3);
     R.phase = 'bonus'; render();
   },
-  bonus: (k) => { const R = RUN; R.bonuses.push(k); R.manche++; R.rest = R.manche >= FATIGUE_FROM ? R.last.cards.slice() : []; R.phase = 'play'; deal(); render(); },
+  bonus: (k) => { sfx.bonus(); const R = RUN; R.bonuses.push(k); R.manche++; R.rest = R.manche >= FATIGUE_FROM ? R.last.cards.slice() : []; R.phase = 'play'; deal(); render(); },
   newrun: () => { newRun(); render(); },
   quit: () => { S.quit = true; render(); },
+  mute: () => { setMuted(!isMuted()); if (!isMuted()) sfx.select(); render(); },
   quitno: () => { S.quit = false; render(); },
   quityes: () => finishRun(true),
 };
@@ -525,6 +532,7 @@ $app.addEventListener('click', (e) => {
   const t = e.target.closest('[data-a]');
   if (!t || t.disabled) return;
   if (t.classList.contains('sheet') && e.target.closest('[data-stop]')) return; // clic dans la feuille : ne ferme pas
+  unlock(); if (!['pick','bnext','tear','bonus','convert'].includes(t.dataset.a)) sfx.tap();
   e.preventDefault();
   A[t.dataset.a] && A[t.dataset.a](t.dataset.v);
 });
