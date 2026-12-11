@@ -57,6 +57,9 @@ function realApi() {
     openBooster: (kind) => rpc('open_booster', { kind }),
     convert: () => rpc('convert_duplicates'),
     startRun: () => rpc('start_run'),
+    async me() { await ready; const { data } = await sb.auth.getSession(); return data.session ? data.session.user.id : null; },
+    leaderboard: () => rpc('leaderboard'),
+    async playerCards(id) { await ready; const { data, error } = await sb.from('collection').select('card_num,qty').eq('user_id', id); if (error) throw error; return data; },
     finishRun: (rid, reached, abandoned) => rpc('finish_run', { rid, reached, abandoned: !!abandoned }),
   };
 }
@@ -77,6 +80,13 @@ function demoApi() {
   const wait = (v) => new Promise(r => setTimeout(() => r(v), 250));
   return {
     async session() { return mem && mem.logged ? 'demo' : null; },
+    async me() { return 'demo'; },
+    async leaderboard() {
+      const p = mem.profile, today = parisDay(), n = Object.keys(mem.coll);
+      const top = n.filter(k => ['E', 'L', 'S'].includes(CARDS.find(c => c.num === k).r)).length;
+      return wait([{ id: 'demo', pseudo: p.pseudo, record: p.record, streak: (p.last_daily === today || p.last_daily === prevDay(today)) ? p.streak : 0, cards: n.length, top_cards: top }]);
+    },
+    async playerCards() { return wait(Object.entries(mem.coll).map(([k, v]) => ({ card_num: k, qty: v.qty }))); },
     async signUp(pseudo) { mem = { logged: true, profile: { pseudo: pseudo.trim(), points: 100, streak: 0, last_daily: null, bonus_boosters: 0, record: 1 }, coll: {}, run: null }; save(); },
     async signIn(pseudo) { if (!mem) return this.signUp(pseudo); mem.logged = true; save(); },
     async signOut() { if (mem) { mem.logged = false; save(); } },

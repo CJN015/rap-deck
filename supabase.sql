@@ -226,3 +226,16 @@ end $$;
 
 revoke all on function public.open_booster(text), public.convert_duplicates(), public.start_run(), public.finish_run(bigint, int, boolean) from public, anon;
 grant execute on function public.open_booster(text), public.convert_duplicates(), public.start_run(), public.finish_run(bigint, int, boolean) to authenticated;
+
+-- 11. Classement
+create or replace function public.leaderboard() returns table (id uuid, pseudo text, record int, streak int, cards int, top_cards int)
+language sql stable security definer set search_path = public as $$
+  select p.id, p.pseudo, p.record,
+    case when p.last_daily >= (now() at time zone 'Europe/Paris')::date - 1 then p.streak else 0 end,
+    (select count(*) from public.collection c where c.user_id = p.id)::int,
+    (select count(*) from public.collection c join public.cards k on k.num = c.card_num
+       where c.user_id = p.id and k.rarity in ('E', 'L', 'S'))::int
+  from public.profiles p;
+$$;
+revoke all on function public.leaderboard() from public, anon;
+grant execute on function public.leaderboard() to authenticated;

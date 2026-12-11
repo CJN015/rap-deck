@@ -43,7 +43,7 @@ a{color:inherit}
 .chips::-webkit-scrollbar{display:none}
 
 /* nav */
-.nav{flex:none;height:var(--navh);display:grid;grid-template-columns:repeat(3,1fr);padding:6px 0 calc(8px + env(safe-area-inset-bottom));background:#000}
+.nav{flex:none;height:var(--navh);display:grid;grid-template-columns:repeat(4,1fr);padding:6px 0 calc(8px + env(safe-area-inset-bottom));background:#000}
 .nav button{border:0;background:none;color:var(--t3);font-size:11px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:4px}
 .nav button.on{color:#fff;font-weight:700}
 
@@ -217,3 +217,20 @@ button.mini{cursor:pointer;font:inherit}
 .bonus{border:0;border-radius:8px;background:var(--s1);color:#fff;padding:14px;text-align:left;display:flex;align-items:center;gap:14px}
 .bonus .ini{flex:none;width:46px;height:46px;border-radius:6px;background:var(--red);display:flex;align-items:center;justify-content:center;font-family:Anton,sans-serif;font-size:22px}
 .hidden{display:none!important}
+
+/* classement */
+.lbrow{display:flex;align-items:center;gap:12px;padding:10px 8px;border-radius:8px;border:0;background:none;color:#fff;width:100%;text-align:left}
+.lbrow:hover{background:var(--s1)}
+.lbrow.me{background:rgba(230,51,34,.16)}
+.lbrank{width:26px;text-align:center;font-family:Anton,sans-serif;font-size:20px;color:var(--t3)}
+.lbrank.r1{color:#F5C542}.lbrank.r2{color:#D8D8E0}.lbrank.r3{color:#D08A4E}
+.lbav{flex:none;width:40px;height:40px;border-radius:50%;background:var(--s2);display:flex;align-items:center;justify-content:center;font-weight:800;text-transform:uppercase}
+.lbrow.me .lbav{background:var(--red)}
+.lbval{font-family:Anton,sans-serif;font-size:22px}
+.podium{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;align-items:end}
+.podium>div{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;min-width:0}
+.podium .lbav{width:54px;height:54px;font-size:20px}
+.podium .p1 .lbav{width:68px;height:68px;font-size:24px;box-shadow:0 0 0 3px #F5C542}
+.podium .p2 .lbav{box-shadow:0 0 0 3px #D8D8E0}.podium .p3 .lbav{box-shadow:0 0 0 3px #D08A4E}
+.podium .nm{font-size:14px;font-weight:800;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.podium .step{width:100%;border-radius:8px 8px 0 0;background:var(--s1);display:flex;align-items:flex-start;justify-content:center;padding-top:8px;font-family:Anton,sans-serif;font-size:22px}

@@ -47,6 +47,7 @@ const IC = {
   home: (on) => `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 10.5L12 4l8 6.5V20h-5.5v-6h-5v6H4z"/></svg>`,
   run: () => `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><path d="M10 8.5l5 3.5-5 3.5z" fill="currentColor"/></svg>`,
   coll: (on) => `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="7" height="9" rx="1.5"/><rect x="13" y="4" width="7" height="9" rx="1.5"/><rect x="4" y="15" width="16" height="5" rx="1.5"/></svg>`,
+  trophy: () => `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v1.5A3.5 3.5 0 0 0 7.5 11M17 6h3v1.5a3.5 3.5 0 0 1-3.5 3.5M12 14v4M8 20h8"/></svg>`,
   check: `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   gift: `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#E63322" stroke-width="1.8" stroke-linejoin="round"><rect x="2.5" y="7" width="13" height="8.5" rx="1"/><path d="M1.5 4.5h15V7h-15zM9 4.5v11M9 4.5C7 1 4 2 5.5 4.5M9 4.5C11 1 14 2 12.5 4.5"/></svg>`,
   play: `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M5 3l8 5-8 5z" fill="#fff"/></svg>`,
@@ -70,8 +71,8 @@ function go(view) { S.view = view; S.sheet = false; col.detail = null; render();
 
 // ================= écrans =================
 function nav() {
-  const v = S.view;
-  return `<nav class="nav"><button data-a="nav" data-v="home" class="${v === 'home' ? 'on' : ''}" ${v === 'home' ? 'aria-current="page"' : ''}>${IC.home(v === 'home')}Accueil</button><button data-a="nav" data-v="run" class="${v === 'run' ? 'on' : ''}">${IC.run()}Run</button><button data-a="nav" data-v="collection" class="${v === 'collection' ? 'on' : ''}">${IC.coll(v === 'collection')}Collection</button></nav>`;
+  const v = S.view, t = (id, icon, label) => `<button data-a="nav" data-v="${id}" class="${v === id ? 'on' : ''}" ${v === id ? 'aria-current="page"' : ''}>${icon}${label}</button>`;
+  return `<nav class="nav">${t('home', IC.home(v === 'home'), 'Accueil')}${t('run', IC.run(), 'Run')}${t('collection', IC.coll(v === 'collection'), 'Collection')}${t('rank', IC.trophy(), 'Classement')}</nav>`;
 }
 
 // ---------- connexion ----------
@@ -174,6 +175,47 @@ function detailOverlay() {
   if (!col.detail) return '';
   const c = BY[col.detail], n = S.counts[c.num] || 0;
   return `<div class="overlay" data-a="closedetail">${cardBig(c, 'pop', c.r !== 'C' && c.r !== 'R')}<span class="muted" style="font-size:14px">${n > 1 ? `Tu possèdes cette carte en ${n} exemplaires.` : 'Tu possèdes cette carte en 1 exemplaire.'}</span><button class="btn btn-ghost" style="height:44px;padding:0 32px;font-size:14px;font-weight:600" data-a="closedetail">Fermer</button></div>`;
+}
+
+// ---------- classement ----------
+const LB = { tab: 'run', rows: null, err: '', me: null, player: null, cards: null };
+const LBTABS = { run: ['Run', 'Record', r => r.record, r => 'manche ' + r.record], coll: ['Collection', 'Cartes', r => r.cards * 1000 + r.top_cards, r => r.cards + '/51'], streak: ['Série', 'Jours', r => r.streak, r => r.streak + ' j'] };
+async function loadLB() {
+  LB.err = '';
+  try { const [rows, me] = await Promise.all([api.leaderboard(), api.me()]); LB.rows = rows; LB.me = me; }
+  catch (e) { LB.err = niceError(e); }
+  if (S.view === 'rank') render();
+}
+function viewRank() {
+  const T = LBTABS[LB.tab];
+  const tabs = Object.keys(LBTABS).map(k => `<button class="chip ${LB.tab === k ? 'on' : ''}" data-a="lbtab" data-v="${k}">${LBTABS[k][0]}</button>`).join('');
+  let body;
+  if (LB.err) body = `<p class="muted">${esc(LB.err)}</p><button class="btn btn-ghost btn-sm" data-a="lbreload" style="align-self:flex-start">Réessayer</button>`;
+  else if (!LB.rows) body = '<p class="muted">Chargement…</p>';
+  else {
+    const rows = LB.rows.slice().sort((a, b) => T[2](b) - T[2](a) || a.pseudo.localeCompare(b.pseudo));
+    let rank = 0, prev = null;
+    rows.forEach((r, i) => { const v = T[2](r); if (v !== prev) { rank = i + 1; prev = v; } r._rank = rank; });
+    const mine = rows.find(r => r.id === LB.me);
+    const pod = [rows[1], rows[0], rows[2]].map((r, i) => r ? `<button class="${['p2', 'p1', 'p3'][i]}" data-a="lbplayer" data-v="${r.id}" style="border:0;background:none;color:#fff;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;padding:0"><span class="lbav" style="${r.id === LB.me ? 'background:var(--red)' : ''}">${esc(r.pseudo.charAt(0))}</span><span class="nm">${esc(r.pseudo)}${r.id === LB.me ? ' (toi)' : ''}</span><span class="small muted">${T[3](r)}</span><span class="step" style="height:${[56, 78, 40][i]}px">${r._rank}</span></button>` : '<div></div>').join('');
+    const list = rows.slice(3).map(r => `<button class="lbrow ${r.id === LB.me ? 'me' : ''}" data-a="lbplayer" data-v="${r.id}"><span class="lbrank">${r._rank}</span><span class="lbav">${esc(r.pseudo.charAt(0))}</span><span style="flex:1;display:flex;flex-direction:column;min-width:0"><span style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.pseudo)}${r.id === LB.me ? ' (toi)' : ''}</span><span class="small muted">${r.cards}/51 cartes · record manche ${r.record}</span></span><span class="lbval">${LB.tab === 'run' ? r.record : LB.tab === 'coll' ? r.cards : r.streak}</span></button>`).join('');
+    body = `${mine ? `<div class="tile between" style="background:rgba(230,51,34,.16)"><span style="font-weight:700">Ta place</span><span style="font-family:Anton,sans-serif;font-size:24px">${mine._rank}<span style="font-size:15px;color:var(--t2)">${mine._rank === 1 ? 'er' : 'e'} / ${rows.length}</span></span></div>` : ''}
+<div class="podium">${pod}</div>
+${rows.length > 3 ? `<div style="display:flex;flex-direction:column;gap:2px">${list}</div>` : rows.length < 2 ? '<p class="muted small" style="margin:0;text-align:center">Envoie le lien du site à tes potes pour remplir le classement.</p>' : ''}`;
+  }
+  return `<div class="screen"><div class="scroll">
+<div class="between"><h1 class="h1">Classement</h1><span class="pill">${LB.rows ? LB.rows.length + ' joueur' + (LB.rows.length > 1 ? 's' : '') : '…'}</span></div>
+<div class="chips">${tabs}</div>${body}</div>${viewPlayer()}</div>`;
+}
+function viewPlayer() {
+  if (!LB.player) return '';
+  const r = (LB.rows || []).find(x => x.id === LB.player) || { pseudo: '?' };
+  const counts = LB.cards ? Object.fromEntries(LB.cards.map(x => [x.card_num, x.qty])) : null;
+  const grid = counts ? CARDS.map(c => counts[c.num] ? cardMini(c) : `<div class="locked"><b>?</b><span>${c.num}</span></div>`).join('') : '';
+  return `<div class="screen" style="position:absolute;inset:0;z-index:35;animation:fade .2s"><div class="scroll">
+<div class="between"><div style="display:flex;align-items:center;gap:12px;min-width:0"><span class="lbav" style="width:48px;height:48px;border-radius:50%;background:var(--red);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;text-transform:uppercase">${esc(r.pseudo.charAt(0))}</span><span style="display:flex;flex-direction:column;min-width:0"><span style="font-size:24px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.pseudo)}</span><span class="small muted">${r.cards != null ? r.cards + '/51 cartes · record manche ' + r.record + ' · série ' + r.streak + ' j' : ''}</span></span></div><button class="btn btn-ghost btn-sm" data-a="lbclose">Fermer</button></div>
+${counts ? `<div class="grid3 wide">${grid}</div>` : '<p class="muted">Chargement…</p>'}
+</div></div>`;
 }
 
 // ---------- booster ----------
@@ -417,6 +459,7 @@ function render() {
   else if (S.view === 'home') html = viewHome() + nav();
   else if (S.view === 'collection') html = viewCollection() + nav();
   else if (S.view === 'run') html = viewRun() + nav();
+  else if (S.view === 'rank') html = viewRank() + nav();
   else if (S.view === 'booster') html = viewBooster();
   if (S.toast) html += `<div class="toast" data-id="${S.toast.id}">${esc(S.toast.msg)}</div>`;
   // garde la position de défilement sur un même écran
@@ -431,11 +474,15 @@ function render() {
 
 // ================= actions =================
 const A = {
-  nav: (v) => go(v),
+  nav: (v) => { if (v === 'rank') { LB.player = null; loadLB(); } go(v); },
+  lbtab: (v) => { LB.tab = v; render(); },
+  lbreload: () => { LB.rows = null; render(); loadLB(); },
+  lbplayer: (id) => { LB.player = id; LB.cards = null; render(); api.playerCards(id).then(c => { if (LB.player === id) { LB.cards = c; render(); } }).catch(e => { LB.player = null; toast(niceError(e)); }); },
+  lbclose: () => { LB.player = null; render(); },
   authmode: (v) => { S.authMode = v; S.authErr = ''; render(); },
   sheet: () => { S.sheet = true; render(); },
   closesheet: () => { S.sheet = false; render(); },
-  logout: async () => { await api.signOut(); RUN = null; B = null; S.profile = null; S.authMode = 'login'; go('auth'); },
+  logout: async () => { await api.signOut(); RUN = null; B = null; LB.rows = null; LB.player = null; S.profile = null; S.authMode = 'login'; go('auth'); },
   open: (kind) => startBooster(kind),
   tear: () => tear(),
   bnext: () => {
