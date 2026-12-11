@@ -249,3 +249,10 @@ button.mini{cursor:pointer;font:inherit}
 .nav button{position:relative}
 .finput{flex:1;min-width:0;height:44px;border-radius:999px;border:1px solid #727272;background:var(--s1);color:#fff;font-size:16px;padding:0 16px;outline:none}
 .finput:focus{border-color:#fff}
+/* PC : barre de défilement fine sous les pastilles (molette et glisser gérés dans app.js) */
+@media (hover:hover) and (pointer:fine){
+  .chips{scrollbar-width:thin;scrollbar-color:#555 transparent;padding-bottom:6px}
+  .chips::-webkit-scrollbar{display:block;height:6px}
+  .chips::-webkit-scrollbar-thumb{background:#555;border-radius:3px}
+  .chips{cursor:grab}
+}

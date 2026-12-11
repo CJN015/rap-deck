@@ -900,6 +900,16 @@ $app.addEventListener('click', (e) => {
   e.preventDefault();
   A[t.dataset.a] && A[t.dataset.a](t.dataset.v);
 });
+// PC : la molette fait défiler les rangées de pastilles horizontalement, et on peut les glisser à la souris
+$app.addEventListener('wheel', (e) => {
+  const row = e.target.closest('.chips');
+  if (!row || row.scrollWidth <= row.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  e.preventDefault(); row.scrollLeft += e.deltaY;
+}, { passive: false });
+let chipDrag = null;
+$app.addEventListener('pointerdown', (e) => { const row = e.target.closest('.chips'); if (row && e.pointerType === 'mouse') chipDrag = { row, x: e.clientX, left: row.scrollLeft, moved: false }; });
+window.addEventListener('pointermove', (e) => { if (!chipDrag) return; const dx = e.clientX - chipDrag.x; if (Math.abs(dx) > 4) chipDrag.moved = true; chipDrag.row.scrollLeft = chipDrag.left - dx; });
+window.addEventListener('pointerup', () => { if (chipDrag && chipDrag.moved) { const stop = (ev) => { ev.stopPropagation(); ev.preventDefault(); }; window.addEventListener('click', stop, { capture: true, once: true }); setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 50); } chipDrag = null; });
 $app.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'fpseudo') { e.preventDefault(); A.fadd(); } });
 $app.addEventListener('submit', async (e) => {
   e.preventDefault();
