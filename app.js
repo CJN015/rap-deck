@@ -541,7 +541,7 @@ function bindPack() {
 // ---------- run ----------
 const BON = { inde: ['Indépendant', '+20 par carte sans département ni label en commun'], studio: ['Studio', '+0,5 au multiplicateur des combos label'], quartier: ['Le quartier', '+0,5 au multiplicateur des combos département'], producteur: ['Producteur', '+10 à la note de chaque Commune'], manager: ['Manager', '1 relance de plus par manche'], feat: ['Feat surprise', 'Une carte compte pour tous les départements'], disque: ["Disque d'or", '+20 % sur le score total du son'], tete: ["Tête d'affiche", 'La meilleure carte du son compte double'], equipe: ['Grosse équipe', 'Tu joues 4 cartes au lieu de 3'] };
 const fr = (n) => String(n).replace('.', ',');
-const target = (m, ev) => Math.round(160 * Math.pow(1.18, m - 1) * (ev && ev.k === 'showcase' ? 0.85 : ev && ev.k === 'public' ? 1.15 : 1));
+const target = (m, ev) => Math.round(160 * Math.pow(1.20, m - 1) * (ev && ev.k === 'showcase' ? 0.85 : ev && ev.k === 'public' ? 1.15 : 1));
 // Événements de manche (à partir de la manche 2) : 4 favorables, 4 défavorables
 const EVENTS = {
   soiree: ['Soirée du {dep}', 'Les cartes du {dep} comptent double', true],
