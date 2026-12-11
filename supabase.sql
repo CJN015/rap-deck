@@ -411,3 +411,21 @@ begin
 end $$;
 revoke all on function public.claim_achievement(text) from public, anon;
 grant execute on function public.claim_achievement(text) to authenticated;
+
+-- 14. Setlist du Run : 15 cartes max, budget de 750 points de note, uniquement des cartes possédées
+alter table public.profiles add column if not exists setlist text[];
+create or replace function public.save_setlist(cards text[]) returns void
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); n int; total int; owned int;
+begin
+  if uid is null then raise exception 'non_connecte'; end if;
+  n := coalesce(array_length(cards, 1), 0);
+  if n > 15 or n <> (select count(distinct x) from unnest(cards) x) then raise exception 'setlist_invalide'; end if;
+  select count(*) into owned from public.collection c where c.user_id = uid and c.card_num = any(cards);
+  if owned <> n then raise exception 'setlist_invalide'; end if;
+  select coalesce(sum(k.note), 0) into total from public.cards k where k.num = any(cards);
+  if total > 750 then raise exception 'budget_depasse'; end if;
+  update public.profiles set setlist = cards where id = uid;
+end $$;
+revoke all on function public.save_setlist(text[]) from public, anon;
+grant execute on function public.save_setlist(text[]) to authenticated;

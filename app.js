@@ -97,7 +97,7 @@ const claimable = () => ACHIEVEMENTS.filter(a => { const r = achProgress(a); ret
 const pendingIn = () => (S.friends || []).filter(f => f.status === 'pending' && f.incoming).length;
 function nav() {
   const v = S.view, t = (id, icon, label) => `<button data-a="nav" data-v="${id}" class="${v === id ? 'on' : ''}" ${v === id ? 'aria-current="page"' : ''}>${icon}${label}</button>`;
-  const gv = ['games', 'run', 'bt', 'pf', 'ps'].includes(v);
+  const gv = ['games', 'run', 'bt', 'pf', 'ps', 'setlist'].includes(v);
   const jeux = `<button data-a="nav" data-v="games" class="${gv ? 'on' : ''}" ${gv ? 'aria-current="page"' : ''}>${IC.run()}Jeux</button>`;
   return `<nav class="nav">${t('home', IC.home(v === 'home'), 'Accueil')}${jeux}${t('collection', IC.coll(v === 'collection' || v === 'succes'), 'Collection' + (claimable().length ? ' <i class="ndot"></i>' : ''))}${t('rank', IC.trophy(), 'Classement' + (pendingIn() ? ' <i class="ndot"></i>' : ''))}</nav>`;
 }
@@ -606,12 +606,76 @@ function calc(cards, bonuses, ev) {
   return { base, lines, pops, total: Math.round(base * mult) };
 }
 function runPtsToday() { const p = S.profile || {}; return p.run_pts_day === parisDay() ? (p.run_pts || 0) : 0; }
-const pool = () => Object.keys(S.counts).map(n => BY[n]);
+// ----- Setlist : au-delà de 15 cartes, le Run pioche dans 15 cartes choisies (budget 750) -----
+const SET_MAX = 15, BUDGET = 750;
+const ownedNums = () => Object.keys(S.counts);
+const needsSetlist = () => ownedNums().length > SET_MAX;
+const validSetlist = () => ((S.profile && S.profile.setlist) || []).filter(n => S.counts[n]);
+const setCost = (arr) => arr.reduce((a, n) => a + BY[n].note, 0);
+const pool = () => (needsSetlist() ? validSetlist() : ownedNums()).map(n => BY[n]);
+const shareCombo = (a, b) => a.label === b.label || a.dep.split('/').some(d => b.dep.split('/').includes(d));
+function setProxy(set) {
+  const cs = set.map(n => BY[n]); let v = cs.reduce((a, c) => a + c.note, 0);
+  const dep = {}, lab = {}; cs.forEach(c => { c.dep.split('/').forEach(d => { dep[d] = (dep[d] || 0) + 1; }); lab[c.label] = (lab[c.label] || 0) + 1; });
+  Object.values(dep).forEach(k => { v += k * (k - 1) * 9; }); Object.values(lab).forEach(k => { v += k * (k - 1) * 9; });
+  cs.forEach(c => { if (isLone(c)) v += c.note * 0.5; });
+  return v;
+}
+function autoSetlist() {
+  const owned = ownedNums(), size = Math.min(SET_MAX, owned.length);
+  let best = null, bp = -1;
+  for (let t = 0; t < 30; t++) {
+    let set = shuffle(owned).slice(0, size), g = 0;
+    while (setCost(set) > BUDGET && g++ < 200) { set.sort((a, b) => BY[b].note - BY[a].note); const out = set[0], cand = owned.filter(n => !set.includes(n) && BY[n].note < BY[out].note); if (!cand.length) break; set[0] = cand[Math.floor(Math.random() * cand.length)]; }
+    for (let it = 0; it < 500; it++) {
+      const cand = owned.filter(n => !set.includes(n)); if (!cand.length) break;
+      const ns = set.slice(); ns[Math.floor(Math.random() * size)] = cand[Math.floor(Math.random() * cand.length)];
+      if (setCost(ns) <= BUDGET && setProxy(ns) >= setProxy(set)) set = ns;
+    }
+    if (setCost(set) <= BUDGET && setProxy(set) > bp) { bp = setProxy(set); best = set; }
+  }
+  return best || [];
+}
+const SE = { sel: null };
+function comboSummary(arr) {
+  const dep = {}; arr.forEach(n => BY[n].dep.split('/').forEach(d => { dep[d] = (dep[d] || 0) + 1; }));
+  return Object.entries(dep).filter(e => e[1] >= 2).sort((a, b) => b[1] - a[1]).slice(0, 4).map(e => e[0] + ' ×' + e[1]).join(' · ') || 'aucun combo département';
+}
+const budgetBar = (arr) => { const c = setCost(arr), r = c / BUDGET; return `<div style="display:flex;flex-direction:column;gap:6px"><div class="between small"><span class="muted">Budget <b style="color:${c > BUDGET ? 'var(--red2)' : '#fff'}">${c}</b> / ${BUDGET}</span><span class="muted"><b style="color:#fff">${arr.length}</b> / ${SET_MAX} cartes</span></div><div class="bar"><i style="width:${Math.min(100, r * 100)}%;background:${r > 1 ? 'var(--red2)' : r > 0.9 ? '#FF9F43' : '#fff'}"></i></div></div>`; };
+function viewSetlistIntro() {
+  const sl = validSetlist(), ok = sl.length >= 5;
+  return `<div class="screen"><div class="scroll">
+<div class="between"><div style="display:flex;flex-direction:column;gap:2px"><span class="h1">Run</span><span class="small muted">Record : manche ${S.profile.record} · ${runPtsToday()}/100 pts aujourd'hui</span></div></div>
+<div style="display:flex;flex-direction:column;gap:4px"><span class="h2">Ma setlist</span><span class="small muted">Le Run pioche uniquement dans ces cartes. ${ok ? 'Combos : ' + comboSummary(sl) : 'Choisis jusqu\'à 15 cartes, pour un budget de 750 points de note.'}</span></div>
+${budgetBar(sl)}
+${ok ? `<div class="grid3 wide">${sl.slice().sort((a, b) => BY[a].dep.localeCompare(BY[b].dep) || BY[b].note - BY[a].note).map(n => cardMini(BY[n])).join('')}</div>` : '<p class="muted small" style="margin:0">Tu as plus de 15 cartes : compose ta setlist pour jouer. Le bouton « Setlist auto » la fait pour toi.</p>'}
+<div style="margin-top:auto;display:flex;flex-direction:column;gap:10px;padding-top:6px">${ok ? '<button class="btn btn-red full" data-a="runstart">Lancer le run</button>' : ''}<button class="btn ${ok ? 'btn-ghost' : 'btn-red'} full" data-a="setedit">${ok ? 'Modifier ma setlist' : 'Composer ma setlist'}</button></div>
+</div></div>`;
+}
+function viewSetlist() {
+  if (!SE.sel) SE.sel = validSetlist().slice();
+  const sel = SE.sel, owned = ownedNums().map(n => BY[n]).sort((a, b) => a.dep.localeCompare(b.dep, 'fr', { numeric: true }) || b.note - a.note);
+  const grid = owned.map(c => { const on = sel.includes(c.num); return cardMini(c, { tag: 'button', attrs: `data-a="settoggle" data-v="${c.num}" aria-pressed="${on}"`, badge: on ? IC.tick : '', style: on ? 'box-shadow:0 0 0 3px #E63322' : 'opacity:.55' }); }).join('');
+  return `<div class="screen"><div style="padding:22px 16px 10px;display:flex;flex-direction:column;gap:12px">
+<div class="between"><h1 class="h1">Ma setlist</h1><button class="btn btn-ghost btn-sm" data-a="setcancel">Annuler</button></div>
+${budgetBar(sel)}<span class="small muted">Combos : ${comboSummary(sel)}</span>
+<div class="row" style="gap:8px"><button class="chip" data-a="setauto">✨ Setlist auto</button><button class="chip" data-a="setclear">Vider</button></div></div>
+<div class="scroll" style="padding-top:4px;padding-bottom:90px;gap:0"><div class="grid3 wide">${grid}</div></div>
+<div style="position:absolute;left:0;right:0;bottom:0;padding:14px 16px 12px;background:linear-gradient(to bottom,rgba(18,18,18,0),#121212 40%)"><button class="btn full ${sel.length >= 5 ? 'btn-red' : 'btn-off'}" data-a="setsave" ${sel.length >= 5 ? '' : 'disabled'}>${sel.length >= 5 ? 'Enregistrer (' + sel.length + ' cartes)' : 'Choisis au moins 5 cartes'}</button></div>
+</div>`;
+}
 function drawHand() {
   let p = pool();
   const rest = RUN.rest || [];
   if (rest.length && p.length - rest.length >= 5) p = p.filter(c => !rest.includes(c.num));
-  p.sort(() => Math.random() - 0.5); RUN.hand = p.slice(0, 5).map(c => c.num); RUN.sel = [];
+  p.sort(() => Math.random() - 0.5);
+  const hand = p.slice(0, 5);
+  // Petite collection : au moins 2 cartes de la main ont un département ou un label en commun
+  if (!needsSetlist() && !hand.some((a, i) => hand.some((b, j) => j > i && shareCombo(a, b)))) {
+    const extra = p.slice(5).find(x => hand.some(h => shareCombo(x, h)));
+    if (extra) { const keep = hand.find(h => shareCombo(extra, h)); const k = hand.findIndex(h => h !== keep); hand[k] = extra; }
+  }
+  RUN.hand = hand.map(c => c.num); RUN.sel = [];
 }
 function deal() { drawHand(); RUN.ev = pickEvent(RUN.manche, RUN.hand); RUN.rerolls = RUN.ev && RUN.ev.k === 'freestyle' ? 0 : 1 + (RUN.bonuses.includes('manager') ? 1 : 0); }
 function newRun() {
@@ -620,7 +684,9 @@ function newRun() {
   const me = RUN; api.startRun().then(id => { me.rid = id; }).catch(() => {});
 }
 function viewRun() {
+  if (!RUN && needsSetlist()) return viewSetlistIntro();
   if (pool().length < 5) return `<div class="screen"><div class="scroll" style="justify-content:center;text-align:center;align-items:center"><h1 class="h1">Run</h1><p class="muted" style="max-width:280px">Il te faut au moins 5 cartes différentes pour jouer. Ouvre des boosters pour compléter ta main.</p><button class="btn btn-red" data-a="nav" data-v="home">Aller à l'accueil</button></div></div>`;
+  if (!RUN && needsSetlist()) return viewSetlistIntro();
   if (!RUN) newRun();
   const R = RUN, maxSel = R.bonuses.includes('equipe') ? 4 : 3, tgt = target(R.manche, R.ev);
   const selC = R.sel.map(n => BY[n]), live = calc(selC, R.bonuses, R.ev);
@@ -714,6 +780,7 @@ function render() {
   else if (S.view === 'games') html = viewGames() + nav();
   else if (S.view === 'friends') html = viewFriends() + nav();
   else if (S.view === 'succes') html = viewSucces() + nav();
+  else if (S.view === 'setlist') html = viewSetlist() + nav();
   else if (['bt', 'pf', 'ps'].includes(S.view)) html = (G ? viewGame() : viewGames()) + nav();
   else if (S.view === 'booster') html = viewBooster();
   if (S.toast) html += `<div class="toast" data-id="${S.toast.id}">${esc(S.toast.msg)}</div>`;
@@ -787,7 +854,25 @@ const A = {
     R.phase = 'bonus'; render();
   },
   bonus: (k) => { sfx.bonus(); const R = RUN; R.bonuses.push(k); R.manche++; R.rest = R.manche >= FATIGUE_FROM ? R.last.cards.slice() : []; R.phase = 'play'; deal(); render(); },
-  newrun: () => { newRun(); render(); },
+  newrun: () => { if (needsSetlist()) { RUN = null; render(); } else { newRun(); render(); } },
+  runstart: () => { newRun(); render(); },
+  setedit: () => { SE.sel = null; go('setlist'); },
+  setcancel: () => { SE.sel = null; go('run'); },
+  settoggle: (n) => {
+    const sel = SE.sel, i = sel.indexOf(n);
+    if (i >= 0) { sel.splice(i, 1); sfx.deselect(); }
+    else if (sel.length >= SET_MAX) return toast('15 cartes maximum');
+    else if (setCost(sel) + BY[n].note > BUDGET) return toast('Budget de 750 dépassé');
+    else { sel.push(n); sfx.select(); }
+    render();
+  },
+  setauto: () => { SE.sel = autoSetlist(); sfx.bonus(); render(); },
+  setclear: () => { SE.sel = []; render(); },
+  setsave: async () => {
+    if (S.busy) return; S.busy = true;
+    try { await api.saveSetlist(SE.sel); await refresh(); S.busy = false; SE.sel = null; RUN = null; go('run'); toast('Setlist enregistrée'); }
+    catch (e) { S.busy = false; toast(niceError(e)); }
+  },
   quit: () => { S.quit = true; render(); },
   mute: () => { setMuted(!isMuted()); if (!isMuted()) sfx.select(); render(); },
   quitno: () => { S.quit = false; render(); },
