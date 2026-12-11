@@ -627,6 +627,47 @@ ${budgetBar(sel)}<span class="small muted">Combos : ${comboSummary(sel)}</span>
 <div style="position:absolute;left:0;right:0;bottom:0;padding:14px 16px 12px;background:linear-gradient(to bottom,rgba(18,18,18,0),#121212 40%)"><button class="btn full ${sel.length >= 5 ? 'btn-red' : 'btn-off'}" data-a="setsave" ${sel.length >= 5 ? '' : 'disabled'}>${sel.length >= 5 ? 'Enregistrer (' + sel.length + ' cartes)' : 'Choisis au moins 5 cartes'}</button></div>
 </div>`;
 }
+// ---------- Règles de la tournée (s'ouvrent seules la 1re fois, puis via le bouton « ? ») ----------
+const HELP = [
+  ['🎤', 'Le but', [
+    'À chaque manche, tu reçois une main de cartes et tu en choisis <b>3</b> pour faire un son.',
+    'Le son marque des points. Si ton score atteint <b>l\'objectif</b>, tu passes à la manche suivante.',
+    'L\'objectif monte à chaque manche. Si tu rates une seule manche, le run s\'arrête.',
+    'Pas content de ta main ? Le bouton <b>Relancer</b> te redonne d\'autres cartes (1 fois par manche, de base).']],
+  ['🔥', 'Les combos', [
+    'Ton score part de la somme des notes de tes cartes, puis il est multiplié par les combos.',
+    '<b>Même département</b> ou <b>même label</b> : 2 cartes ×1,5 · 3 cartes ×2 · 4 cartes ×3.',
+    'Un combo département et un combo label se cumulent : vise les cartes qui partagent les deux.',
+    'Une carte <b>SOLO</b> (seule de son département dans la série) compte ×1,5 même sans combo.',
+    'À partir de la manche 5, les cartes que tu viens de jouer sont <b>fatiguées</b> et se reposent une manche.']],
+  ['🚌', 'La tournée', [
+    'Une tournée, c\'est <b>5 dates de 3 manches</b>, donc 15 manches.',
+    'La 3e manche de chaque date est un <b>boss</b> avec une règle spéciale (ta meilleure carte compte 0, objectif plus haut…). Elle est affichée en rouge au-dessus de ta main.',
+    'Certaines manches ont aussi un <b>événement</b>, bon ou mauvais.',
+    'Au départ, tu choisis un <b>contrat</b> parmi 2 : un avantage et un inconvénient pour toute la tournée.',
+    'Bats les 5 boss pour gagner la tournée, puis continue en <b>mode infini</b> si tu veux battre ton record.']],
+  ['💿', 'La boutique', [
+    'Chaque manche gagnée te rapporte des <b>disques</b> 💿 : plus tu dépasses l\'objectif, plus tu en gagnes (+3 sur un boss).',
+    '<b>Bonus</b> : un effet permanent pour le run (ex. Grosse équipe : tu joues 4 cartes). 5 emplacements maximum.',
+    '<b>Niveau de combo</b> : +0,5 aux multiplicateurs département ou label. Ça se cumule.',
+    '<b>Remix</b> : +10 à la note d\'une de tes cartes jusqu\'à la fin du run.',
+    'Les disques ne servent que pendant le run : dépense-les !']],
+  ['🏆', 'Points et setlist', [
+    'Chaque manche gagnée rapporte <b>10 points</b> pour acheter des boosters, jusqu\'à 100 points par jour.',
+    'Battre ton record de manche donne <b>+50 points</b>, même au-delà de la limite du jour.',
+    'Si tu as plus de 15 cartes, tu joues avec une <b>setlist</b> : 15 cartes dont le total des notes ne dépasse pas 750. Le bouton « Setlist auto » en fait une pour toi.',
+    'Tu peux abandonner à tout moment : tu gardes les points déjà gagnés.']],
+];
+function viewHelp() {
+  const i = S.help, [ic, title, lines] = HELP[i], last = i === HELP.length - 1;
+  return `<div class="sheet" data-a="helpclose" style="align-items:center;padding:16px"><div data-stop="1" style="border-radius:14px;max-height:100%;overflow:auto;gap:14px">
+<div class="between"><span class="small muted">${i + 1} / ${HELP.length}</span><button data-a="helpclose" aria-label="Fermer" style="border:0;background:none;color:var(--t2);font-size:22px;line-height:1;padding:0 4px">×</button></div>
+<span style="font-size:40px;line-height:1">${ic}</span><span class="h2">${title}</span>
+<ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:9px;font-size:14px;line-height:1.45;color:#D9D9D9">${lines.map(l => `<li>${l}</li>`).join('')}</ul>
+<div style="display:flex;justify-content:center;gap:6px;margin-top:2px">${HELP.map((_, k) => `<i style="width:${k === i ? 18 : 6}px;height:6px;border-radius:3px;background:${k === i ? 'var(--red)' : '#4A4A4A'};display:block"></i>`).join('')}</div>
+<div style="display:flex;gap:10px">${i ? '<button class="btn btn-ghost" style="flex:1" data-a="helpprev">Retour</button>' : ''}<button class="btn btn-red" style="flex:2" data-a="${last ? 'helpclose' : 'helpnext'}">${last ? 'C\'est parti' : 'Suivant'}</button></div></div></div>`;
+}
+const helpSeen = () => { try { return localStorage.getItem('rd-help-run') === '1'; } catch (e) { return true; } };
 // ---------- Run : tournée de 5 dates (3 manches, la 3e = boss), contrat, boutique, mode infini ----------
 const poolNums = () => pool().map(c => c.num);
 function newRun() {
@@ -648,7 +689,7 @@ function runHeader(R, tgt, live) {
   if (R.lv.lab) chips.push(chip('Label niv. ' + (R.lv.lab + 1), 'background:#3A1410'));
   const evBox = R.ev && ['play', 'result'].includes(R.phase) ? `<div style="display:flex;align-items:center;gap:10px;border-radius:8px;padding:9px 12px;background:${boss ? 'rgba(230,51,34,.35)' : RE.evGood(R.ev) ? 'rgba(255,255,255,.08)' : 'rgba(230,51,34,.18)'}"><span style="font-size:11px;font-weight:800;letter-spacing:.5px;color:${boss || !RE.evGood(R.ev) ? 'var(--red2)' : '#fff'}">${boss ? 'BOSS' : 'ÉVÉNEMENT'}</span><span style="display:flex;flex-direction:column"><span style="font-size:14px;font-weight:800">${esc(RE.evName(R.ev))}</span><span class="small muted">${esc(RE.evDesc(R.ev))}</span></span></div>` : '';
   const showScore = ['play', 'result'].includes(R.phase);
-  return `<div style="padding:22px 16px 0" class="between"><div style="display:flex;flex-direction:column;gap:2px"><span class="h1">${inTour ? 'Tournée' : 'Mode infini'}</span><span class="small muted">${stage} · record manche ${S.profile.record}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="pill">💿 ${R.disques}</span>${['play', 'shop', 'contract'].includes(R.phase) ? '<button data-a="quit" style="border:0;background:none;color:var(--t3);font-size:12px;font-weight:600;text-decoration:underline;padding:0">Abandonner</button>' : ''}</div></div>
+  return `<div style="padding:22px 16px 0" class="between"><div style="display:flex;flex-direction:column;gap:2px"><span class="h1">${inTour ? 'Tournée' : 'Mode infini'}</span><span class="small muted">${stage} · record manche ${S.profile.record}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span style="display:flex;gap:6px;align-items:center"><button data-a="help" aria-label="Règles" style="width:30px;height:30px;border-radius:50%;border:1px solid #555;background:none;color:#fff;font-weight:800;font-size:14px">?</button><span class="pill">💿 ${R.disques}</span></span>${['play', 'shop', 'contract'].includes(R.phase) ? '<button data-a="quit" style="border:0;background:none;color:var(--t3);font-size:12px;font-weight:600;text-decoration:underline;padding:0">Abandonner</button>' : ''}</div></div>
 <div style="margin:14px 16px 0;display:flex;flex-direction:column;gap:8px">
 ${showScore ? `<div class="between" style="align-items:baseline"><span class="small muted">Objectif <b style="color:#fff">${tgt}</b></span><span id="livescore" style="font-size:26px;font-weight:800;color:${!R.sel.length ? '#6A6A6A' : ratio >= 1 ? '#fff' : '#B3B3B3'}">${R.sel.length && live ? live.total : '–'}</span></div>
 <div class="bar"><i style="width:${Math.min(100, Math.round(ratio * 100))}%;background:${ratio >= 1 ? '#E63322' : ratio >= .8 ? '#FF9F43' : '#fff'}"></i></div>` : ''}
@@ -664,6 +705,7 @@ function viewRun() {
   let body = '';
   if (R.phase === 'contract') {
     body = `<div class="scroll" style="gap:12px;padding-top:8px"><span style="font-size:24px;font-weight:800">Choisis ton contrat</span><span class="muted small" style="margin-bottom:4px">Il s'applique à toute la tournée : un avantage, un inconvénient. 5 dates de 3 manches, la 3e est toujours un boss.</span>
+<button data-a="help" style="align-self:flex-start;border:0;background:none;color:var(--red2);font-size:13px;font-weight:700;padding:0;margin-top:-4px">Comment ça marche ?</button>
 ${R.offers.map((c, i) => `<button class="bonus pop" style="animation-delay:${i * .08}s;padding:18px" data-a="contract" data-v="${i}"><span class="ini">📜</span><span style="display:flex;flex-direction:column;gap:4px"><span style="font-size:17px;font-weight:800">${esc(RE.contractName(c))}</span><span class="muted small">${esc(RE.contractDesc(c))}</span></span></button>`).join('')}</div>`;
   } else if (R.phase === 'play') {
     const hand = R.hand.map(n => { const c = BY[n], t = TH[c.r], on = R.sel.includes(n), rx = R.remix[n] || 0; return `<button class="hcard ${on ? 'on' : ''}" data-a="pick" data-v="${n}" aria-pressed="${on}" style="background:${t.mini}" aria-label="${esc(c.name)}, note ${c.note + rx}, ${esc(c.dep)}">${photo(c, false, 116, t.silM, 'left:-6px;top:22px')}<div style="position:relative" class="between"><span style="display:flex;flex-direction:column;gap:3px;align-items:flex-start"><span style="font-family:Anton,sans-serif;font-size:20px;line-height:1;color:${t.accent}">${c.note + rx}</span>${rx ? '<span style="font-size:9px;font-weight:800;background:var(--red);color:#fff;padding:2px 5px;border-radius:999px">REMIX +' + rx + '</span>' : ''}${isLone(c) ? '<span style="font-size:9px;font-weight:800;letter-spacing:.5px;background:#fff;color:#121212;padding:2px 5px;border-radius:999px">SOLO ×1,5</span>' : ''}</span>${on ? IC.tick : ''}</div><div style="position:relative;display:flex;flex-direction:column;gap:1px;background:linear-gradient(to bottom,rgba(18,18,18,0),rgba(18,18,18,.92) 28%);margin:0 -8px -8px;padding:14px 8px 7px"><span style="font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span><span style="font-size:11px;color:#B3B3B3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.dep)} · ${esc(c.label)}</span></div></button>`; }).join('');
@@ -700,7 +742,8 @@ ${items}
     const o = R.over, reached = R.manche;
     body = `<div class="scroll" style="align-items:center;justify-content:center;text-align:center;gap:12px"><span style="font-size:14px;font-weight:700;color:var(--red2)">Fin du run</span><span style="font-size:40px;font-weight:900;letter-spacing:-1px;line-height:1.05">${R.abandoned ? 'Run abandonné' : R.tourWon && reached > TOUR_LEN ? 'Manche ' + reached + ' 🏆' : 'Manche ' + reached + ' atteinte'}</span><span class="small muted">${reached <= TOUR_LEN ? 'Date ' + dateOf(reached) + ' sur ' + RT.dates : 'Tournée gagnée, puis mode infini'}</span>${o && o.record_bonus ? '<span style="font-size:14px;font-weight:800;background:var(--red);padding:6px 14px;border-radius:999px">Nouveau record ! +' + o.record_bonus + ' pts</span>' : ''}<span class="muted" style="font-size:14px;max-width:290px">Ton record : manche ${S.profile.record}. 10 points par manche, jusqu'à 100 points par jour. Battre ton record rapporte toujours 50 points en plus.</span><span style="font-size:18px;font-weight:800;background:var(--s2);padding:8px 16px;border-radius:999px;margin-top:4px">${o ? (o.error ? 'Points non enregistrés' : '+' + (o.gain + (o.record_bonus || 0)) + ' pts') : '…'}</span>${o && !o.error && o.capped ? '<span class="small muted">Plafond de 100 points du jour atteint : reviens demain pour en regagner.</span>' : ''}${o && o.error ? `<span class="small" style="color:var(--red2)">${esc(o.error)}</span>` : ''}<button class="btn btn-red full" style="margin-top:14px" data-a="newrun" ${o ? '' : 'disabled'}>Nouveau run</button></div>`;
   }
-  return `<div class="screen" id="runscreen">${runHeader(R, tgt, live)}${body}</div>`;
+  if (S.help == null && R.phase === 'contract' && !helpSeen()) S.help = 0;
+  return `<div class="screen" id="runscreen">${runHeader(R, tgt, live)}${body}${S.help != null ? viewHelp() : ''}</div>`;
 }
 // Animation du résultat. Elle repart d'elle-même si l'écran est redessiné entre-temps,
 // et un minuteur de secours affiche toujours le verdict.
@@ -820,6 +863,10 @@ const A = {
     try { const g = await api.convert(); await refresh(); S.busy = false; sfx.coins(); toast('+' + g + ' pts'); }
     catch (e) { S.busy = false; toast(niceError(e)); }
   },
+  help: () => { S.help = 0; render(); },
+  helpnext: () => { S.help = Math.min(HELP.length - 1, S.help + 1); render(); },
+  helpprev: () => { S.help = Math.max(0, S.help - 1); render(); },
+  helpclose: () => { S.help = null; try { localStorage.setItem('rd-help-run', '1'); } catch (e) {} render(); },
   contract: (i) => { const R = RUN; R.contract = R.offers[+i]; if (R.contract.k === 'street') R.disques += 4; sfx.bonus(); R.phase = 'play'; startManche(); render(); },
   pick: (n) => { const R = RUN, max = RE.handSize(R), i = R.sel.indexOf(n); if (i >= 0) { R.sel.splice(i, 1); sfx.deselect(); } else if (R.sel.length < max) { R.sel.push(n); sfx.select(); } render(); },
   reroll: () => { const R = RUN; if (R.rerolls <= 0) return; R.rerolls--; R.hand = RE.drawHand(R, poolNums(), !needsSetlist()); R.sel = []; render(); },
