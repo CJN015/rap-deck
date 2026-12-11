@@ -1,0 +1,115 @@
+// Accès aux données : Supabase en ligne, ou mode démo (sauvegarde locale) si config.js est vide.
+import { CARDS } from './cards.js';
+
+const cfg = window.RAPDECK_CONFIG || {};
+export const DEMO = !cfg.supabaseUrl || !cfg.supabaseKey;
+
+const ERR = {
+  deja_ouvert: "Tu as déjà ouvert ton booster du jour.",
+  pas_de_bonus: "Tu n'as pas de booster bonus.",
+  pas_assez_de_points: "Il te faut 100 points.",
+  non_connecte: "Tu n'es plus connecté.",
+  run_introuvable: "Cette partie n'existe plus.",
+  'Invalid login credentials': "Pseudo ou mot de passe incorrect.",
+  'User already registered': "Ce pseudo est déjà pris.",
+  'Database error saving new user': "Ce pseudo est déjà pris.",
+};
+export function niceError(e) {
+  const m = (e && (e.message || e.error_description || e)) + '';
+  for (const k of Object.keys(ERR)) if (m.includes(k)) return ERR[k];
+  if (/fetch|network/i.test(m)) return "Pas de connexion. Réessaie.";
+  if (/password/i.test(m)) return "Le mot de passe doit faire au moins 6 caractères.";
+  return "Oups, une erreur : " + m;
+}
+export const parisDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(d);
+export function prevDay(day) { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); }
+const toEmail = (p) => p.trim().toLowerCase() + '@joueurs.rapdeck.app';
+
+// ---------------- Supabase ----------------
+function realApi() {
+  let sb;
+  const ready = import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm').then(m => {
+    sb = m.createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true } });
+    return sb;
+  });
+  const rpc = async (fn, args) => { await ready; const { data, error } = await sb.rpc(fn, args || {}); if (error) throw error; return data; };
+  return {
+    async session() { await ready; const { data } = await sb.auth.getSession(); return data.session ? data.session.user.id : null; },
+    async signUp(pseudo, pw) {
+      await ready;
+      const { data, error } = await sb.auth.signUp({ email: toEmail(pseudo), password: pw, options: { data: { pseudo: pseudo.trim() } } });
+      if (error) throw error;
+      if (!data.session) throw new Error("Compte créé, mais la confirmation par e-mail est activée dans Supabase : désactive-la (voir le guide).");
+    },
+    async signIn(pseudo, pw) { await ready; const { error } = await sb.auth.signInWithPassword({ email: toEmail(pseudo), password: pw }); if (error) throw error; },
+    async signOut() { await ready; await sb.auth.signOut(); },
+    async load() {
+      await ready;
+      const { data: u } = await sb.auth.getUser();
+      if (!u.user) throw new Error('non_connecte');
+      const [p, c] = await Promise.all([
+        sb.from('profiles').select('*').eq('id', u.user.id).single(),
+        sb.from('collection').select('card_num,qty,last_at').eq('user_id', u.user.id),
+      ]);
+      if (p.error) throw p.error; if (c.error) throw c.error;
+      return { profile: p.data, rows: c.data };
+    },
+    openBooster: (kind) => rpc('open_booster', { kind }),
+    convert: () => rpc('convert_duplicates'),
+    startRun: () => rpc('start_run'),
+    finishRun: (rid, reached) => rpc('finish_run', { rid, reached }),
+  };
+}
+
+// ---------------- Démo locale ----------------
+function demoApi() {
+  const KEY = 'rapdeck-demo';
+  const get = () => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { return null; } };
+  const put = (s) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} };
+  let mem = get();
+  const save = () => put(mem);
+  const VAL = { C: 5, R: 10, E: 25, L: 60, S: 100 };
+  const draw = (g) => {
+    let r = Math.random() * 100; if (g) r = 62 + Math.random() * 38;
+    const rar = r < 62 ? 'C' : r < 89 ? 'R' : r < 98 ? 'E' : r < 99.8 ? 'L' : 'S';
+    const pool = CARDS.filter(c => c.r === rar); return pool[Math.floor(Math.random() * pool.length)].num;
+  };
+  const wait = (v) => new Promise(r => setTimeout(() => r(v), 250));
+  return {
+    async session() { return mem && mem.logged ? 'demo' : null; },
+    async signUp(pseudo) { mem = { logged: true, profile: { pseudo: pseudo.trim(), points: 100, streak: 0, last_daily: null, bonus_boosters: 0, record: 1 }, coll: {}, run: null }; save(); },
+    async signIn(pseudo) { if (!mem) return this.signUp(pseudo); mem.logged = true; save(); },
+    async signOut() { if (mem) { mem.logged = false; save(); } },
+    async load() { return wait({ profile: { ...mem.profile }, rows: Object.entries(mem.coll).map(([k, v]) => ({ card_num: k, qty: v.qty, last_at: v.last })) }); },
+    async openBooster(kind) {
+      const p = mem.profile, today = parisDay(); let won = false;
+      if (kind === 'daily') {
+        if (p.last_daily === today) throw new Error('deja_ouvert');
+        p.streak = p.last_daily === prevDay(today) ? p.streak + 1 : 1;
+        if (p.streak % 7 === 0) { p.bonus_boosters++; won = true; }
+        p.last_daily = today;
+      } else if (kind === 'bonus') { if (p.bonus_boosters < 1) throw new Error('pas_de_bonus'); p.bonus_boosters--; }
+      else { if (p.points < 100) throw new Error('pas_assez_de_points'); p.points -= 100; }
+      const cartes = [];
+      for (let i = 1; i <= 5; i++) {
+        const n = draw(i === 5); const e = mem.coll[n] || { qty: 0 };
+        e.qty++; e.last = new Date().toISOString(); mem.coll[n] = e;
+        cartes.push({ num: n, nouvelle: e.qty === 1 });
+      }
+      save(); return wait({ cartes, bonus_gagne: won });
+    },
+    async convert() {
+      let g = 0; const byNum = Object.fromEntries(CARDS.map(c => [c.num, c]));
+      for (const [k, v] of Object.entries(mem.coll)) if (v.qty > 1) { g += (v.qty - 1) * VAL[byNum[k].r]; v.qty = 1; }
+      mem.profile.points += g; save(); return wait(g);
+    },
+    async startRun() { mem.run = Date.now(); save(); return 1; },
+    async finishRun(rid, reached) {
+      const m = Math.max(1, Math.min(reached, 60, Math.floor((Date.now() - (mem.run || Date.now())) / 4000) + 1));
+      mem.profile.points += m * 10; mem.profile.record = Math.max(mem.profile.record, m); mem.run = null; save();
+      return wait({ gain: m * 10, manche: m, record: mem.profile.record });
+    },
+  };
+}
+
+export const api = DEMO ? demoApi() : realApi();

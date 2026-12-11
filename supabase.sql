@@ -1,0 +1,212 @@
+-- =========================================================
+-- RAP DECK – base de données (à coller dans Supabase > SQL Editor > Run)
+-- Script relançable sans risque.
+-- =========================================================
+
+-- 1. Les cartes de la Série 1
+create table if not exists public.cards (
+  num text primary key,
+  name text not null,
+  rarity char(1) not null check (rarity in ('C','R','E','L','S')),
+  note int not null
+);
+insert into public.cards (num, name, rarity, note) values
+('001','NINHO · M.I.L.S 2.0','S',84),
+('002','JUL','L',94),
+('003','BOOBA','L',86),
+('004','NINHO','L',84),
+('005','NISKA','E',75),
+('006','LACRIM','E',74),
+('007','WERENOI','E',70),
+('008','GAZO','E',70),
+('009','ALONZO','E',69),
+('010','KALASH','E',66),
+('011','TIAKOLA','E',65),
+('012','MAES','R',65),
+('013','SDM','R',64),
+('014','NIRO','R',63),
+('015','LETO','R',62),
+('016','JOSMAN','R',60),
+('017','GRADUR','R',59),
+('018','KOBA LAD','R',59),
+('019','KERY JAMES','R',59),
+('020','HEUSS L''ENFOIRÉ','R',57),
+('021','SOFIANE','R',57),
+('022','MISTER YOU','R',56),
+('023','KALASH CRIMINEL','R',53),
+('024','SINIK','R',53),
+('025','RK','R',51),
+('026','HORNET LA FRAPPE','C',51),
+('027','ZOLA','C',49),
+('028','GUY2BEZBAR','C',46),
+('029','SOSO MANESS','C',44),
+('030','ZIAK','C',43),
+('031','KERCHAK','C',41),
+('032','FAVÉ','C',40),
+('033','SADEK','C',40),
+('034','ZKR','C',39),
+('035','LA FÈVE','C',39),
+('036','RSKO','C',37),
+('037','ZAMDANE','C',37),
+('038','BEKAR','C',35),
+('039','BOLÉMVN','C',34),
+('040','MÉDINE','C',34),
+('041','SNEAZZY','C',33),
+('042','TIMAR','C',32),
+('043','1PLIKÉ140','C',32),
+('044','UZI','C',30),
+('045','SETH GUEKO','C',25),
+('046','KEKRA','C',25),
+('047','JOLAGREEN23','C',23),
+('048','DANYL','C',20),
+('049','LESRAM','C',19),
+('050','HOUDI','C',16),
+('051','KANOÉ','C',8)
+on conflict (num) do update set name = excluded.name, rarity = excluded.rarity, note = excluded.note;
+
+-- 2. Les profils joueurs (un par compte)
+create table if not exists public.profiles (
+  id uuid primary key references auth.users on delete cascade,
+  pseudo text not null,
+  points int not null default 100,
+  streak int not null default 0,
+  last_daily date,
+  bonus_boosters int not null default 0,
+  record int not null default 1,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists profiles_pseudo_unique on public.profiles (lower(pseudo));
+
+-- 3. Les collections
+create table if not exists public.collection (
+  user_id uuid not null references public.profiles on delete cascade,
+  card_num text not null references public.cards,
+  qty int not null default 1,
+  first_at timestamptz not null default now(),
+  last_at timestamptz not null default now(),
+  primary key (user_id, card_num)
+);
+
+-- 4. Les parties de Run
+create table if not exists public.runs (
+  id bigserial primary key,
+  user_id uuid not null references public.profiles on delete cascade,
+  started_at timestamptz not null default now(),
+  finished_at timestamptz,
+  manche int
+);
+
+-- 5. Sécurité : tout le monde lit, personne n'écrit directement
+alter table public.cards enable row level security;
+alter table public.profiles enable row level security;
+alter table public.collection enable row level security;
+alter table public.runs enable row level security;
+drop policy if exists "cartes lisibles" on public.cards;
+create policy "cartes lisibles" on public.cards for select using (true);
+drop policy if exists "profils lisibles" on public.profiles;
+create policy "profils lisibles" on public.profiles for select using (true);
+drop policy if exists "collections lisibles" on public.collection;
+create policy "collections lisibles" on public.collection for select using (true);
+drop policy if exists "mes runs" on public.runs;
+create policy "mes runs" on public.runs for select using (auth.uid() = user_id);
+
+-- 6. Création automatique du profil à l'inscription
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, pseudo)
+  values (new.id, coalesce(new.raw_user_meta_data->>'pseudo', split_part(new.email, '@', 1)));
+  return new;
+end $$;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- 7. Tirage d'une carte (taux : C 62 / R 27 / E 9 / L 1,8 / S 0,2)
+create or replace function public._draw(guaranteed boolean) returns text
+language plpgsql volatile set search_path = public as $$
+declare r numeric := random() * 100; rar char(1);
+begin
+  if guaranteed then r := 62 + random() * 38; end if;
+  rar := case when r < 62 then 'C' when r < 89 then 'R' when r < 98 then 'E' when r < 99.8 then 'L' else 'S' end;
+  return (select num from public.cards where rarity = rar order by random() limit 1);
+end $$;
+revoke all on function public._draw(boolean) from public, anon, authenticated;
+
+-- 8. Ouvrir un booster : 'daily' (gratuit, 1/jour), 'bonus' (série de 7 jours), 'buy' (100 pts)
+create or replace function public.open_booster(kind text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  p public.profiles;
+  today date := (now() at time zone 'Europe/Paris')::date;
+  res jsonb := '[]'::jsonb;
+  n text; i int; q int; won boolean := false;
+begin
+  if uid is null then raise exception 'non_connecte'; end if;
+  select * into p from public.profiles where id = uid for update;
+  if kind = 'daily' then
+    if p.last_daily = today then raise exception 'deja_ouvert'; end if;
+    p.streak := case when p.last_daily = today - 1 then p.streak + 1 else 1 end;
+    if p.streak % 7 = 0 then p.bonus_boosters := p.bonus_boosters + 1; won := true; end if;
+    p.last_daily := today;
+  elsif kind = 'bonus' then
+    if p.bonus_boosters < 1 then raise exception 'pas_de_bonus'; end if;
+    p.bonus_boosters := p.bonus_boosters - 1;
+  elsif kind = 'buy' then
+    if p.points < 100 then raise exception 'pas_assez_de_points'; end if;
+    p.points := p.points - 100;
+  else
+    raise exception 'type_inconnu';
+  end if;
+  update public.profiles set streak = p.streak, bonus_boosters = p.bonus_boosters,
+    last_daily = p.last_daily, points = p.points where id = uid;
+  for i in 1..5 loop
+    n := public._draw(i = 5);
+    insert into public.collection (user_id, card_num, qty) values (uid, n, 1)
+      on conflict (user_id, card_num) do update set qty = public.collection.qty + 1, last_at = now()
+      returning qty into q;
+    res := res || jsonb_build_object('num', n, 'nouvelle', q = 1);
+  end loop;
+  return jsonb_build_object('cartes', res, 'bonus_gagne', won);
+end $$;
+
+-- 9. Convertir les doublons en points (C 5 / R 10 / E 25 / L 60 / S 100)
+create or replace function public.convert_duplicates() returns int
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); gain int;
+begin
+  if uid is null then raise exception 'non_connecte'; end if;
+  select coalesce(sum((c.qty - 1) * case k.rarity when 'C' then 5 when 'R' then 10 when 'E' then 25 when 'L' then 60 else 100 end), 0)
+    into gain from public.collection c join public.cards k on k.num = c.card_num
+    where c.user_id = uid and c.qty > 1;
+  update public.collection set qty = 1 where user_id = uid and qty > 1;
+  update public.profiles set points = points + gain where id = uid;
+  return gain;
+end $$;
+
+-- 10. Run : démarrer, puis terminer (10 pts par manche atteinte, anti-triche sur la durée)
+create or replace function public.start_run() returns bigint
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); rid bigint;
+begin
+  if uid is null then raise exception 'non_connecte'; end if;
+  insert into public.runs (user_id) values (uid) returning id into rid;
+  return rid;
+end $$;
+
+create or replace function public.finish_run(rid bigint, reached int) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); r public.runs; m int; newrec int;
+begin
+  select * into r from public.runs where id = rid and user_id = uid and finished_at is null for update;
+  if not found then raise exception 'run_introuvable'; end if;
+  m := greatest(1, least(reached, 60, floor(extract(epoch from now() - r.started_at) / 4)::int + 1));
+  update public.runs set finished_at = now(), manche = m where id = rid;
+  update public.profiles set points = points + m * 10, record = greatest(record, m)
+    where id = uid returning record into newrec;
+  return jsonb_build_object('gain', m * 10, 'manche', m, 'record', newrec);
+end $$;
+
+revoke all on function public.open_booster(text), public.convert_duplicates(), public.start_run(), public.finish_run(bigint, int) from public, anon;
+grant execute on function public.open_booster(text), public.convert_duplicates(), public.start_run(), public.finish_run(bigint, int) to authenticated;
