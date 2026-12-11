@@ -57,7 +57,7 @@ function realApi() {
     openBooster: (kind) => rpc('open_booster', { kind }),
     convert: () => rpc('convert_duplicates'),
     startRun: () => rpc('start_run'),
-    finishRun: (rid, reached) => rpc('finish_run', { rid, reached }),
+    finishRun: (rid, reached, abandoned) => rpc('finish_run', { rid, reached, abandoned: !!abandoned }),
   };
 }
 
@@ -104,10 +104,14 @@ function demoApi() {
       mem.profile.points += g; save(); return wait(g);
     },
     async startRun() { mem.run = Date.now(); save(); return 1; },
-    async finishRun(rid, reached) {
+    async finishRun(rid, reached, abandoned) {
+      const p = mem.profile, today = parisDay();
       const m = Math.max(1, Math.min(reached, 60, Math.floor((Date.now() - (mem.run || Date.now())) / 4000) + 1));
-      mem.profile.points += m * 10; mem.profile.record = Math.max(mem.profile.record, m); mem.run = null; save();
-      return wait({ gain: m * 10, manche: m, record: mem.profile.record });
+      const pts = abandoned ? (m - 1) * 10 : m * 10, rec = abandoned ? m - 1 : m;
+      const used = p.run_pts_day === today ? (p.run_pts || 0) : 0;
+      const gain = Math.min(pts, Math.max(0, 100 - used)), bonus = rec > p.record ? 50 : 0;
+      p.points += gain + bonus; p.record = Math.max(p.record, rec); p.run_pts = used + gain; p.run_pts_day = today; mem.run = null; save();
+      return wait({ gain, record_bonus: bonus, capped: gain < pts, manche: m, record: p.record });
     },
   };
 }

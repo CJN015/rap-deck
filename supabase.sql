@@ -73,8 +73,12 @@ create table if not exists public.profiles (
   last_daily date,
   bonus_boosters int not null default 0,
   record int not null default 1,
+  run_pts int not null default 0,
+  run_pts_day date,
   created_at timestamptz not null default now()
 );
+alter table public.profiles add column if not exists run_pts int not null default 0;
+alter table public.profiles add column if not exists run_pts_day date;
 create unique index if not exists profiles_pseudo_unique on public.profiles (lower(pseudo));
 
 -- 3. Les collections
@@ -185,7 +189,7 @@ begin
   return gain;
 end $$;
 
--- 10. Run : démarrer, puis terminer (10 pts par manche atteinte, anti-triche sur la durée)
+-- 10. Run : démarrer, puis terminer (10 pts par manche, 100 pts max par jour, +50 si nouveau record)
 create or replace function public.start_run() returns bigint
 language plpgsql security definer set search_path = public as $$
 declare uid uuid := auth.uid(); rid bigint;
@@ -195,18 +199,30 @@ begin
   return rid;
 end $$;
 
-create or replace function public.finish_run(rid bigint, reached int) returns jsonb
+drop function if exists public.finish_run(bigint, int);
+create or replace function public.finish_run(rid bigint, reached int, abandoned boolean default false) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare uid uuid := auth.uid(); r public.runs; m int; newrec int;
+declare
+  uid uuid := auth.uid(); r public.runs; p public.profiles;
+  today date := (now() at time zone 'Europe/Paris')::date;
+  m int; pts int; used int; gain int; rec int; bonus int := 0;
 begin
   select * into r from public.runs where id = rid and user_id = uid and finished_at is null for update;
   if not found then raise exception 'run_introuvable'; end if;
+  select * into p from public.profiles where id = uid for update;
+  -- anti-triche : au moins 4 secondes par manche
   m := greatest(1, least(reached, 60, floor(extract(epoch from now() - r.started_at) / 4)::int + 1));
+  pts := case when abandoned then (m - 1) * 10 else m * 10 end;
+  rec := case when abandoned then m - 1 else m end;
+  used := case when p.run_pts_day = today then p.run_pts else 0 end;
+  gain := least(pts, greatest(0, 100 - used));          -- plafond : 100 pts par jour
+  if rec > p.record then bonus := 50; end if;           -- bonus record, hors plafond
   update public.runs set finished_at = now(), manche = m where id = rid;
-  update public.profiles set points = points + m * 10, record = greatest(record, m)
-    where id = uid returning record into newrec;
-  return jsonb_build_object('gain', m * 10, 'manche', m, 'record', newrec);
+  update public.profiles set points = points + gain + bonus, record = greatest(record, rec),
+    run_pts = used + gain, run_pts_day = today where id = uid;
+  return jsonb_build_object('gain', gain, 'record_bonus', bonus, 'capped', gain < pts,
+    'manche', m, 'record', greatest(p.record, rec));
 end $$;
 
-revoke all on function public.open_booster(text), public.convert_duplicates(), public.start_run(), public.finish_run(bigint, int) from public, anon;
-grant execute on function public.open_booster(text), public.convert_duplicates(), public.start_run(), public.finish_run(bigint, int) to authenticated;
+revoke all on function public.open_booster(text), public.convert_duplicates(), public.start_run(), public.finish_run(bigint, int, boolean) from public, anon;
+grant execute on function public.open_booster(text), public.convert_duplicates(), public.start_run(), public.finish_run(bigint, int, boolean) to authenticated;
