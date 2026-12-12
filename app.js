@@ -76,6 +76,7 @@ async function refresh() {
   S.counts = Object.fromEntries(rows.map(r => [r.card_num, r.qty]));
   S.friends = await api.friends().catch(() => S.friends || []);
   S.claimed = await api.achievements().catch(() => S.claimed || []);
+  S.quests = await api.quests().catch(() => S.quests || null);
   S.recent = rows.slice().sort((a, b) => (b.last_at || '').localeCompare(a.last_at || '')).slice(0, 3).map(r => r.card_num);
 }
 function toast(msg) { S.toast = { msg, id: Date.now() }; render(); setTimeout(() => { if (S.toast && Date.now() - S.toast.id >= 2100) { S.toast = null; render(); } }, 2200); }
@@ -97,12 +98,27 @@ function achProgress(a) {
   return { have: Math.min(have, need), need, done: have >= need, claimed: (S.claimed || []).includes(a.code) };
 }
 const claimable = () => ACHIEVEMENTS.filter(a => { const r = achProgress(a); return r.done && !r.claimed; });
+const questsReady = () => { const Q = S.quests; if (!Q || !Q.quests) return 0; const n = Q.quests.filter(q => q.have >= q.target && !q.claimed).length; return n + (Q.quests.every(q => q.claimed) && !Q.chest ? 1 : 0); };
+const Q_IC = { booster: '📦', game1: '🎮', games3: '🎮', rounds5: '🚌', rounds8: '🚌', boss1: '👹', boss2: '👹', bt5: '🎧', pf5: '💿', ps5: '📈' };
+const Q_GO = { booster: 'home', game1: 'games', games3: 'games', rounds5: 'run', rounds8: 'run', boss1: 'run', boss2: 'run', bt5: 'games', pf5: 'games', ps5: 'games' };
+function questsBlock() {
+  const Q = S.quests; if (!Q || !Q.quests) return '';
+  const done = Q.quests.filter(q => q.claimed).length, all = done === Q.quests.length;
+  const rows = Q.quests.map(q => {
+    const ok = q.have >= q.target, pct = Math.round(q.have / q.target * 100);
+    const right = q.claimed ? '<span class="qok">✓</span>' : ok ? `<button class="btn btn-red btn-sm qclaim" data-a="qclaim" data-v="${q.code}">+${q.reward} pts</button>` : `<span class="small muted">+${q.reward} pts</span>`;
+    return `<div class="qrow ${q.claimed ? 'claimed' : ok ? 'ready' : ''}" ${!ok && !q.claimed && Q_GO[q.code] !== 'home' ? `data-a="nav" data-v="${Q_GO[q.code]}" role="button"` : ''}><span class="qic">${Q_IC[q.code] || '⭐'}</span><span style="flex:1;display:flex;flex-direction:column;gap:5px;min-width:0"><span style="font-size:14px;font-weight:700">${esc(q.label)}</span><span class="between small muted" style="gap:8px"><span class="bar" style="flex:1;height:4px"><i style="width:${pct}%;${ok ? 'background:var(--red)' : ''}"></i></span><span>${q.have}/${q.target}</span></span></span>${right}</div>`;
+  }).join('');
+  const chest = Q.chest ? '<div class="qchest got"><span class="qic">🎁</span><span style="flex:1;font-size:14px;font-weight:700">Booster bonus récupéré · reviens demain</span><span class="qok">✓</span></div>'
+    : `<div class="qchest ${all ? 'ready' : ''}"><span class="qic">🎁</span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:14px;font-weight:700">Les 3 quêtes : 1 booster bonus</span><span class="small muted">${done}/3 récupérées</span></span>${all ? '<button class="btn btn-red btn-sm" data-a="qchest">Récupérer</button>' : ''}</div>`;
+  return `<div style="display:flex;flex-direction:column;gap:10px"><div class="between" style="align-items:baseline"><span class="h2">Quêtes du jour</span><span class="small muted">nouvelles à minuit</span></div><div class="quests">${rows}${chest}</div></div>`;
+}
 const pendingIn = () => (S.friends || []).filter(f => f.status === 'pending' && f.incoming).length;
 function nav() {
   const v = S.view, t = (id, icon, label) => `<button data-a="nav" data-v="${id}" class="${v === id ? 'on' : ''}" ${v === id ? 'aria-current="page"' : ''}>${icon}${label}</button>`;
   const gv = ['games', 'run', 'bt', 'pf', 'ps', 'setlist'].includes(v);
   const jeux = `<button data-a="nav" data-v="games" class="${gv ? 'on' : ''}" ${gv ? 'aria-current="page"' : ''}>${IC.run()}Jeux</button>`;
-  return `<nav class="nav">${t('home', IC.home(v === 'home'), 'Accueil')}${jeux}${t('collection', IC.coll(v === 'collection' || v === 'succes'), 'Collection' + (claimable().length ? ' <i class="ndot"></i>' : ''))}${t('rank', IC.trophy(), 'Classement' + (pendingIn() ? ' <i class="ndot"></i>' : ''))}</nav>`;
+  return `<nav class="nav">${t('home', IC.home(v === 'home'), 'Accueil' + (questsReady() ? ' <i class="ndot"></i>' : ''))}${jeux}${t('collection', IC.coll(v === 'collection' || v === 'succes'), 'Collection' + (claimable().length ? ' <i class="ndot"></i>' : ''))}${t('rank', IC.trophy(), 'Classement' + (pendingIn() ? ' <i class="ndot"></i>' : ''))}</nav>`;
 }
 
 // ---------- connexion ----------
@@ -157,6 +173,7 @@ function viewHome() {
 ${p.welcome_done === false ? `<div class="hero" style="background:linear-gradient(135deg,#E63322,#7A1F17 75%)"><div style="flex:1;display:flex;flex-direction:column;gap:6px"><span class="small" style="color:#FFE1DC;font-weight:700">Bienvenue ${esc(p.pseudo)} !</span><span style="font-size:22px;font-weight:800;line-height:1.1">Pack de bienvenue</span><span class="small" style="color:#FFE1DC">5 Communes différentes offertes pour démarrer ta collection et jouer au Run.</span><button class="btn btn-white btn-sm" style="align-self:flex-start;margin-top:6px;height:40px;font-weight:800;font-size:15px" data-a="open" data-v="welcome">Ouvrir</button></div></div>` : ''}
 <div class="hero"><div class="minipack" aria-hidden="true"><div class="band"></div><div class="lg"><b>RAP</b><b>DECK</b></div><div class="ft"></div></div><div style="flex:1;display:flex;flex-direction:column;gap:6px">${hero}</div></div>
 ${p.bonus_boosters > 0 ? `<div class="tile buyrow" style="background:#3A1410"><span class="packicon" aria-hidden="true"></span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:700">Booster bonus${p.bonus_boosters > 1 ? ' ×' + p.bonus_boosters : ''}</span><span class="small muted">Gagné grâce à ta série de 7 jours</span></span><button class="btn btn-red btn-sm" data-a="open" data-v="bonus">Ouvrir</button></div>` : ''}
+${questsBlock()}
 <div style="display:flex;flex-direction:column;gap:10px"><div class="between" style="align-items:baseline"><span class="h2">Série de ${streak} jour${streak > 1 ? 's' : ''}</span><span class="small muted">${streakTxt}</span></div><div class="days">${days}</div></div>
 <div class="grid2">
 <button class="tile gtile" data-a="nav" data-v="games"><span class="playc">${IC.play}</span><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:17px;font-weight:800">Jeux</span><span class="small muted">Record : manche ${p.record}</span><span class="small muted">${runPtsToday()}/100 pts aujourd'hui</span></span></button>
@@ -1007,6 +1024,8 @@ const A = {
   lbplayer: (id) => { LB.player = id; LB.cards = null; render(); api.playerCards(id).then(c => { if (LB.player === id) { LB.cards = c; render(); } }).catch(e => { LB.player = null; toast(niceError(e)); }); },
   lbclose: () => { LB.player = null; render(); },
   authmode: (v) => { S.authMode = v; S.authErr = ''; render(); },
+  qclaim: async (code) => { if (S.busy) return; S.busy = true; try { const g = await api.claimQuest(code); await refresh(); sfx.coins(); S.busy = false; toast('Quête terminée : +' + g + ' pts'); } catch (e) { S.busy = false; toast(niceError(e)); } },
+  qchest: async () => { if (S.busy) return; S.busy = true; try { await api.claimChest(); await refresh(); sfx.bonus(); S.busy = false; toast('Booster bonus gagné !'); } catch (e) { S.busy = false; toast(niceError(e)); } },
   sheet: () => { S.sheet = true; render(); },
   pedit: (tab) => { const p = S.profile; S.pedit = { avatar: p.avatar && S.counts[p.avatar] ? p.avatar : null, showcase: (p.showcase || []).filter(n => S.counts[n]), bio: p.bio || '', tab: tab || 'avatar' }; if (S.view !== 'profile') go('profile'); else render(); },
   pecancel: () => { S.pedit = null; render(); },

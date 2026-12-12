@@ -486,3 +486,144 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.my_friends() from public, anon;
 grant execute on function public.my_friends() to authenticated;
+
+-- 17. Quêtes du jour : 3 quêtes, les mêmes pour tout le monde, renouvelées à minuit (heure de Paris)
+create table if not exists public.daily_stats (
+  user_id uuid not null references public.profiles on delete cascade,
+  day date not null,
+  boosters int not null default 0, rounds int not null default 0, bosses int not null default 0,
+  games int not null default 0, bt_correct int not null default 0, pf_correct int not null default 0, ps_best int not null default 0,
+  claimed text[] not null default '{}', chest boolean not null default false,
+  primary key (user_id, day)
+);
+alter table public.daily_stats enable row level security;
+drop policy if exists "mes stats du jour" on public.daily_stats;
+create policy "mes stats du jour" on public.daily_stats for select using (auth.uid() = user_id);
+
+create or replace function public._bump(uid uuid, b int default 0, r int default 0, bo int default 0, g int default 0, bt int default 0, pf int default 0, ps int default 0) returns void
+language sql security definer set search_path = public as $$
+  insert into public.daily_stats (user_id, day, boosters, rounds, bosses, games, bt_correct, pf_correct, ps_best)
+  values (uid, (now() at time zone 'Europe/Paris')::date, b, r, bo, g, bt, pf, ps)
+  on conflict (user_id, day) do update set boosters = daily_stats.boosters + b, rounds = daily_stats.rounds + r,
+    bosses = daily_stats.bosses + bo, games = daily_stats.games + g, bt_correct = daily_stats.bt_correct + bt,
+    pf_correct = daily_stats.pf_correct + pf, ps_best = greatest(daily_stats.ps_best, ps);
+$$;
+revoke all on function public._bump(uuid, int, int, int, int, int, int, int) from public, anon, authenticated;
+
+-- compteurs : booster du jour ouvert, manches et boss gagnés à la fin d'un run
+create or replace function public._on_daily() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.last_daily is distinct from old.last_daily then perform public._bump(new.id, b => 1); end if;
+  return new;
+end $$;
+drop trigger if exists quete_booster on public.profiles;
+create trigger quete_booster after update of last_daily on public.profiles for each row execute function public._on_daily();
+
+create or replace function public._on_run_end() returns trigger language plpgsql security definer set search_path = public as $$
+declare w int;
+begin
+  if old.finished_at is null and new.finished_at is not null then
+    w := greatest(0, coalesce(new.manche, 1) - 1);
+    perform public._bump(new.user_id, r => w, bo => w / 3);
+  end if;
+  return new;
+end $$;
+drop trigger if exists quete_run on public.runs;
+create trigger quete_run after update on public.runs for each row execute function public._on_run_end();
+
+-- mini-jeux : même règles qu'avant, plus les compteurs des quêtes
+create or replace function public.submit_minigame(game text, score int, correct int) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid(); p public.profiles;
+  today date := (now() at time zone 'Europe/Paris')::date;
+  pts int; used int; gain int; best int;
+begin
+  if uid is null then raise exception 'non_connecte'; end if;
+  select * into p from public.profiles where id = uid for update;
+  if game in ('bt', 'pf') then
+    score := greatest(0, least(score, 2000)); correct := greatest(0, least(correct, 10)); pts := correct * 5;
+  elsif game = 'ps' then
+    score := greatest(0, least(score, 300)); correct := score; pts := score * 2;
+  else raise exception 'jeu_inconnu'; end if;
+  used := case when p.mg_pts_day = today then p.mg_pts else 0 end;
+  gain := least(pts, greatest(0, 50 - used));
+  update public.profiles set points = points + gain, mg_pts = used + gain, mg_pts_day = today,
+    bt_best = case when game = 'bt' then greatest(bt_best, score) else bt_best end,
+    pf_best = case when game = 'pf' then greatest(pf_best, score) else pf_best end,
+    ps_best = case when game = 'ps' then greatest(ps_best, score) else ps_best end
+  where id = uid
+  returning case game when 'bt' then bt_best when 'pf' then pf_best else ps_best end into best;
+  perform public._bump(uid, g => 1, bt => case when game = 'bt' then correct else 0 end,
+    pf => case when game = 'pf' then correct else 0 end, ps => case when game = 'ps' then score else 0 end);
+  return jsonb_build_object('gain', gain, 'capped', gain < pts, 'best', best,
+    'new_best', score > case game when 'bt' then p.bt_best when 'pf' then p.pf_best else p.ps_best end);
+end $$;
+revoke all on function public.submit_minigame(text, int, int) from public, anon;
+grant execute on function public.submit_minigame(text, int, int) to authenticated;
+
+-- les quêtes possibles : 1 facile, 1 tournée, 1 mini-jeu par jour (tirées selon la date)
+create or replace function public.quests_of(d date) returns table (slot int, code text, label text, stat text, target int, reward int)
+language sql immutable as $$
+  select distinct on (q.slot) q.slot, q.code, q.label, q.stat, q.target, q.reward
+  from (values
+    (1, 'booster', 'Ouvre ton booster du jour', 'boosters', 1, 10),
+    (1, 'game1', 'Joue une partie de mini-jeu', 'games', 1, 10),
+    (2, 'rounds5', 'Gagne 5 manches en tournée', 'rounds', 5, 25),
+    (2, 'rounds8', 'Gagne 8 manches en tournée', 'rounds', 8, 30),
+    (2, 'boss1', 'Bats un boss', 'bosses', 1, 25),
+    (2, 'boss2', 'Bats 2 boss', 'bosses', 2, 35),
+    (3, 'bt5', 'Trouve 5 bonnes réponses au Blind test', 'bt_correct', 5, 20),
+    (3, 'pf5', 'Trouve 5 bonnes réponses à Pochette floue', 'pf_correct', 5, 20),
+    (3, 'ps5', 'Fais une série de 5 au Plus streamé', 'ps_best', 5, 20),
+    (3, 'games3', 'Joue 3 parties de mini-jeux', 'games', 3, 20)
+  ) as q(slot, code, label, stat, target, reward)
+  order by q.slot, md5(d::text || q.code);
+$$;
+
+create or replace function public.my_quests() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare uid uuid := auth.uid(); today date := (now() at time zone 'Europe/Paris')::date; s public.daily_stats; out jsonb;
+begin
+  if uid is null then raise exception 'non_connecte'; end if;
+  select * into s from public.daily_stats where user_id = uid and day = today;
+  select jsonb_agg(jsonb_build_object('code', q.code, 'label', q.label, 'target', q.target, 'reward', q.reward,
+    'have', least(q.target, coalesce(case q.stat when 'boosters' then s.boosters when 'rounds' then s.rounds when 'bosses' then s.bosses
+      when 'games' then s.games when 'bt_correct' then s.bt_correct when 'pf_correct' then s.pf_correct else s.ps_best end, 0)),
+    'claimed', coalesce(q.code = any(s.claimed), false)) order by q.slot) into out
+  from public.quests_of(today) q;
+  return jsonb_build_object('quests', out, 'chest', coalesce(s.chest, false));
+end $$;
+
+create or replace function public.claim_quest(p_code text) returns int
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); today date := (now() at time zone 'Europe/Paris')::date; q record; s public.daily_stats; have int;
+begin
+  if uid is null then raise exception 'non_connecte'; end if;
+  select * into q from public.quests_of(today) where code = p_code;
+  if not found then raise exception 'quete_inconnue'; end if;
+  select * into s from public.daily_stats where user_id = uid and day = today for update;
+  if not found then raise exception 'pas_encore'; end if;
+  if p_code = any(s.claimed) then raise exception 'deja_obtenu'; end if;
+  have := case q.stat when 'boosters' then s.boosters when 'rounds' then s.rounds when 'bosses' then s.bosses
+    when 'games' then s.games when 'bt_correct' then s.bt_correct when 'pf_correct' then s.pf_correct else s.ps_best end;
+  if have < q.target then raise exception 'pas_encore'; end if;
+  update public.daily_stats set claimed = claimed || p_code where user_id = uid and day = today;
+  update public.profiles set points = points + q.reward where id = uid;
+  return q.reward;
+end $$;
+
+-- les 3 quêtes récupérées : 1 booster bonus
+create or replace function public.claim_quest_chest() returns void
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); today date := (now() at time zone 'Europe/Paris')::date; s public.daily_stats;
+begin
+  if uid is null then raise exception 'non_connecte'; end if;
+  select * into s from public.daily_stats where user_id = uid and day = today for update;
+  if not found or cardinality(s.claimed) < 3 then raise exception 'pas_encore'; end if;
+  if s.chest then raise exception 'deja_obtenu'; end if;
+  update public.daily_stats set chest = true where user_id = uid and day = today;
+  update public.profiles set bonus_boosters = bonus_boosters + 1 where id = uid;
+end $$;
+revoke all on function public.my_quests(), public.claim_quest(text), public.claim_quest_chest() from public, anon;
+grant execute on function public.my_quests(), public.claim_quest(text), public.claim_quest_chest() to authenticated;

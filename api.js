@@ -12,6 +12,7 @@ const ERR = {
   deja_obtenu: "Succès déjà récupéré.",
   pas_encore: "Ce succès n'est pas encore débloqué.",
   setlist_invalide: "Setlist invalide.",
+  quete_inconnue: "Cette quête n'est plus disponible : recharge la page.",
   carte_non_possedee: "Tu ne possèdes pas cette carte.",
   vitrine_trop: "3 cartes maximum dans la vitrine.",
   bio_trop_longue: "40 caractères maximum pour la bio.",
@@ -73,6 +74,9 @@ function realApi() {
     async achievements() { await ready; const { data: u } = await sb.auth.getUser(); const { data, error } = await sb.from('achievements_claimed').select('code').eq('user_id', u.user.id); if (error) throw error; return data.map(x => x.code); },
     claim: (code) => rpc('claim_achievement', { code }),
     saveSetlist: (cards) => rpc('save_setlist', { cards }),
+    quests: () => rpc('my_quests'),
+    claimQuest: (code) => rpc('claim_quest', { p_code: code }),
+    claimChest: () => rpc('claim_quest_chest'),
     saveProfile: (avatar, showcase, bio) => rpc('save_profile', { p_avatar: avatar || null, p_showcase: showcase || [], p_bio: bio || null }),
     friends: () => rpc('my_friends'),
     friendRequest: (target) => rpc('friend_request', { target }),
@@ -92,6 +96,13 @@ function demoApi() {
   let mem = get();
   const save = () => put(mem);
   const VAL = { C: 5, R: 10, E: 25, L: 60, S: 100 };
+  // quêtes du jour (démo) : mêmes règles que le serveur, tirage simplifié
+  const QPOOL = [[1, 'booster', 'Ouvre ton booster du jour', 'boosters', 1, 10], [1, 'game1', 'Joue une partie de mini-jeu', 'games', 1, 10],
+    [2, 'rounds5', 'Gagne 5 manches en tournée', 'rounds', 5, 25], [2, 'rounds8', 'Gagne 8 manches en tournée', 'rounds', 8, 30], [2, 'boss1', 'Bats un boss', 'bosses', 1, 25], [2, 'boss2', 'Bats 2 boss', 'bosses', 2, 35],
+    [3, 'bt5', 'Trouve 5 bonnes réponses au Blind test', 'bt_correct', 5, 20], [3, 'pf5', 'Trouve 5 bonnes réponses à Pochette floue', 'pf_correct', 5, 20], [3, 'ps5', 'Fais une série de 5 au Plus streamé', 'ps_best', 5, 20], [3, 'games3', 'Joue 3 parties de mini-jeux', 'games', 3, 20]];
+  const hsh = (t) => { let h = 7; for (const ch of t) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
+  const qToday = () => [1, 2, 3].map(sl => QPOOL.filter(q => q[0] === sl).sort((a, b) => hsh(parisDay() + a[1]) - hsh(parisDay() + b[1]))[0]);
+  const daily = () => { const d = parisDay(); if (!mem.daily || mem.daily.day !== d) mem.daily = { day: d, boosters: 0, rounds: 0, bosses: 0, games: 0, bt_correct: 0, pf_correct: 0, ps_best: 0, claimed: [], chest: false }; return mem.daily; };
   const draw = (g) => {
     const r = Math.random() * 100;
     const rar = g ? (r < 75 ? 'R' : r < 96 ? 'E' : r < 99.3 ? 'L' : 'S') : (r < 64 ? 'C' : r < 91 ? 'R' : r < 99 ? 'E' : r < 99.8 ? 'L' : 'S');
@@ -111,11 +122,14 @@ function demoApi() {
       if (game === 'ps') correct = score;
       const pts = game === 'ps' ? score * 2 : correct * 5, used = p.mg_pts_day === today ? (p.mg_pts || 0) : 0;
       const gain = Math.min(pts, Math.max(0, 50 - used)), key = game + '_best', old = p[key] || 0;
-      p.points += gain; p.mg_pts = used + gain; p.mg_pts_day = today; p[key] = Math.max(old, score); save();
+      p.points += gain; p.mg_pts = used + gain; p.mg_pts_day = today; p[key] = Math.max(old, score); { const D = daily(); D.games++; if (game === 'bt') D.bt_correct += correct; if (game === 'pf') D.pf_correct += correct; if (game === 'ps') D.ps_best = Math.max(D.ps_best, score); } save();
       return wait({ gain, capped: gain < pts, best: p[key], new_best: score > old });
     },
     async achievements() { return wait(mem.claimed || []); },
     async saveSetlist(cards) { mem.profile.setlist = cards; save(); return wait(null); },
+    async quests() { const D = daily(); return wait({ quests: qToday().map(q => ({ code: q[1], label: q[2], target: q[4], reward: q[5], have: Math.min(q[4], D[q[3]]), claimed: D.claimed.includes(q[1]) })), chest: D.chest }); },
+    async claimQuest(code) { const D = daily(), q = qToday().find(x => x[1] === code); if (!q) throw new Error('quete_inconnue'); if (D.claimed.includes(code)) throw new Error('deja_obtenu'); if (D[q[3]] < q[4]) throw new Error('pas_encore'); D.claimed.push(code); mem.profile.points += q[5]; save(); return wait(q[5]); },
+    async claimChest() { const D = daily(); if (D.claimed.length < 3) throw new Error('pas_encore'); if (D.chest) throw new Error('deja_obtenu'); D.chest = true; mem.profile.bonus_boosters++; save(); return wait(null); },
     async saveProfile(avatar, showcase, bio) { const b = (bio || '').trim(); if (b.length > 40) throw new Error('bio_trop_longue'); if ((showcase || []).length > 3) throw new Error('vitrine_trop'); Object.assign(mem.profile, { avatar: avatar || null, showcase: showcase || [], bio: b || null }); save(); return wait(null); },
     async claim(code) { const { ACHIEVEMENTS } = await import('./achievements.js'); const A = ACHIEVEMENTS.find(x => x.code === code); mem.claimed = (mem.claimed || []).concat([code]); mem.profile.points += A.reward; save(); return wait(A.reward); },
     async friends() { return wait([{ id: 'a', pseudo: 'Nassim94', status: 'accepted', incoming: false, avatar: '003' }, { id: 'b', pseudo: 'Yanis', status: 'pending', incoming: true }]); },
@@ -138,7 +152,7 @@ function demoApi() {
         if (p.last_daily === today) throw new Error('deja_ouvert');
         p.streak = p.last_daily === prevDay(today) ? p.streak + 1 : 1;
         if (p.streak % 7 === 0) { p.bonus_boosters++; won = true; }
-        p.last_daily = today;
+        p.last_daily = today; daily().boosters++;
       } else if (kind === 'bonus') { if (p.bonus_boosters < 1) throw new Error('pas_de_bonus'); p.bonus_boosters--; }
       else { if (p.points < 100) throw new Error('pas_assez_de_points'); p.points -= 100; }
       const cartes = [];
@@ -161,7 +175,7 @@ function demoApi() {
       const pts = abandoned ? (m - 1) * 10 : m * 10, rec = abandoned ? m - 1 : m;
       const used = p.run_pts_day === today ? (p.run_pts || 0) : 0;
       const gain = Math.min(pts, Math.max(0, 100 - used)), bonus = rec > p.record ? 50 : 0;
-      p.points += gain + bonus; p.record = Math.max(p.record, rec); p.run_pts = used + gain; p.run_pts_day = today; mem.run = null; save();
+      p.points += gain + bonus; p.record = Math.max(p.record, rec); p.run_pts = used + gain; p.run_pts_day = today; mem.run = null; { const D = daily(), w = Math.max(0, m - 1); D.rounds += w; D.bosses += Math.floor(w / 3); } save();
       return wait({ gain, record_bonus: bonus, capped: gain < pts, manche: m, record: p.record });
     },
   };
