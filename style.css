@@ -398,3 +398,11 @@ button.mini{cursor:pointer;font:inherit;color:inherit;text-align:left;transition
 .qchest{margin-top:4px;border-top:1px solid var(--s2);border-radius:0 0 8px 8px}
 .qchest.ready{background:linear-gradient(90deg,rgba(230,51,34,.25),rgba(245,197,66,.15))}.qchest.ready .qic{background:#F5C542;animation:qbob 1s ease-in-out infinite}
 .qchest.got{opacity:.6}
+/* ---- présentation (bulles) ---- */
+.tour{position:fixed;inset:0;z-index:70}
+.thole{position:fixed;border-radius:16px;box-shadow:0 0 0 9999px rgba(0,0,0,.78),0 0 0 2px var(--red),0 0 24px 4px rgba(230,51,34,.5);transition:all .35s cubic-bezier(.2,.8,.2,1);pointer-events:none;animation:tpulse 1.6s ease-in-out infinite}
+@keyframes tpulse{50%{box-shadow:0 0 0 9999px rgba(0,0,0,.78),0 0 0 3px var(--red),0 0 34px 8px rgba(230,51,34,.6)}}
+.tbub{position:fixed;width:min(320px,calc(100vw - 20px));background:var(--s1);border-radius:14px;padding:14px 14px 12px;display:flex;flex-direction:column;gap:6px;box-shadow:0 14px 40px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.08);transition:top .35s cubic-bezier(.2,.8,.2,1),left .35s cubic-bezier(.2,.8,.2,1);animation:pop .3s both}
+.tbub::before{content:"";position:absolute;top:-7px;left:calc(var(--ax,50%) - 7px);width:14px;height:14px;background:var(--s1);transform:rotate(45deg);box-shadow:-1px -1px 0 rgba(255,255,255,.08)}
+.tbub.up::before{top:auto;bottom:-7px;box-shadow:1px 1px 0 rgba(255,255,255,.08)}
+textarea.finput{font-family:inherit;font-size:15px;color:#fff}

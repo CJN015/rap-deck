@@ -185,7 +185,7 @@ ${questsBlock()}
 }
 function sheet() {
   if (!S.sheet) return '';
-  return `<div class="sheet" data-a="closesheet"><div data-stop="1"><span class="h2">${esc(S.profile.pseudo)}</span><span class="small muted">Record : manche ${S.profile.record} · ${Object.keys(S.counts).length}/51 cartes</span><button class="btn btn-red full" data-a="nav" data-v="profile">Mon profil</button><button class="btn btn-ghost full" data-a="nav" data-v="friends">Mes amis${pendingIn() ? ' (' + pendingIn() + ' demande' + (pendingIn() > 1 ? 's' : '') + ')' : ''}</button><button class="btn btn-ghost full" data-a="mute">${isMuted() ? 'Son coupé · activer' : 'Son activé · couper'}</button><button class="btn btn-ghost full" data-a="logout">Se déconnecter</button><button class="btn full" style="background:none;color:var(--t2)" data-a="closesheet">Fermer</button></div></div>`;
+  return `<div class="sheet" data-a="closesheet"><div data-stop="1"><span class="h2">${esc(S.profile.pseudo)}</span><span class="small muted">Record : manche ${S.profile.record} · ${Object.keys(S.counts).length}/51 cartes</span><button class="btn btn-red full" data-a="nav" data-v="profile">Mon profil</button><button class="btn btn-ghost full" data-a="nav" data-v="friends">Mes amis${pendingIn() ? ' (' + pendingIn() + ' demande' + (pendingIn() > 1 ? 's' : '') + ')' : ''}</button><button class="btn btn-ghost full" data-a="bugopen">🐞 Signaler un bug</button><button class="btn btn-ghost full" data-a="tourstart">Revoir la présentation</button><button class="btn btn-ghost full" data-a="mute">${isMuted() ? 'Son coupé · activer' : 'Son activé · couper'}</button><button class="btn btn-ghost full" data-a="logout">Se déconnecter</button><button class="btn full" style="background:none;color:var(--t2)" data-a="closesheet">Fermer</button></div></div>`;
 }
 
 // ---------- collection ----------
@@ -272,6 +272,50 @@ ${profileCard(isMe ? myStats() : r, isMe)}
 <span class="h2">Collection</span>
 ${counts ? `${hidden ? `<p class="small muted" style="margin:0">🔒 ${hidden} carte${hidden > 1 ? 's' : ''} que tu n'as pas encore : trouve-les en booster pour les découvrir.</p>` : ''}<div class="grid3 wide">${grid}</div>` : '<p class="muted">Chargement…</p>'}
 </div></div>`;
+}
+
+// ---------- signaler un bug ----------
+function bugSheet() {
+  if (!S.bug) return '';
+  return `<div class="sheet" data-a="bugclose" style="z-index:60"><div data-stop="1">
+<span class="h2">🐞 Signaler un bug</span>
+<span class="small muted">Explique ce qui ne va pas : ce que tu faisais, ce qui s'est passé, ce que tu attendais. L'écran et ton téléphone sont envoyés automatiquement.</span>
+<textarea id="bugtxt" class="finput" maxlength="1000" rows="5" placeholder="Ex. : en tournée, le bouton Jouer ne répond plus après une relance" style="height:auto;padding:12px;resize:none;line-height:1.4">${esc(S.bugText || '')}</textarea>
+<button class="btn btn-red full" data-a="bugsend" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Envoi…' : 'Envoyer'}</button>
+<button class="btn full" style="background:none;color:var(--t2)" data-a="bugclose">Annuler</button></div></div>`;
+}
+const bugPage = () => S.view + (S.view === 'run' && RUN ? ' · ' + RUN.phase + ' · manche ' + RUN.manche : '') + (S.view === 'booster' ? ' · booster' : '');
+
+// ---------- présentation pour les nouveaux (bulles sur l'accueil) ----------
+const TOUR = [
+  ['.hero', '📦', 'Ton booster du jour', 'Chaque jour, 5 cartes gratuites. Ouvre-le 7 jours d\'affilée pour gagner un booster bonus.'],
+  ['.quests', '✅', 'Les quêtes du jour', '3 petites missions chaque jour. Termine les 3 pour un booster bonus en plus.'],
+  ['.nav [data-v=games]', '🎮', 'Les jeux', 'La Tournée et les mini-jeux te rapportent des points pour acheter d\'autres boosters.'],
+  ['.nav [data-v=collection]', '🃏', 'Ta collection', 'Toutes tes cartes, et les succès à débloquer en complétant des sous-collections.'],
+  ['.nav [data-v=rank]', '🏆', 'Le classement', 'Ajoute tes potes avec leur pseudo et comparez vos collections et vos records.'],
+  ['.avbtn', '👤', 'Ton profil', 'Choisis ta photo de profil parmi tes cartes et expose tes 3 plus belles dans ta vitrine.'],
+];
+const tourSeen = () => { try { return localStorage.getItem('rd-tour') === '1'; } catch (e) { return true; } };
+function tourOverlay() {
+  if (S.tour == null || S.view !== 'home') return '';
+  const [, ic, title, txt] = TOUR[S.tour], last = S.tour === TOUR.length - 1;
+  return `<div id="tour" class="tour"><div class="thole" id="thole"></div><div class="tbub" id="tbub"><div class="between"><span style="font-size:24px">${ic}</span><span class="small muted">${S.tour + 1} / ${TOUR.length}</span></div><b style="font-size:17px">${title}</b><span style="font-size:14px;line-height:1.45;color:#D9D9D9">${txt}</span><div style="display:flex;gap:8px;margin-top:4px">${last ? '' : '<button class="btn btn-ghost btn-sm" data-a="tourskip">Passer</button>'}<button class="btn btn-red btn-sm" style="flex:1" data-a="tournext">${last ? 'C\'est parti !' : 'Suivant'}</button></div></div></div>`;
+}
+function placeTour() {
+  const ov = document.getElementById('tour'); if (!ov) return;
+  const el = document.querySelector(TOUR[S.tour][0]), hole = document.getElementById('thole'), bub = document.getElementById('tbub');
+  if (!el) { hole.style.display = 'none'; bub.style.top = '40%'; return; }
+  if (!el.closest('.nav')) el.scrollIntoView({ block: 'center', behavior: 'instant' });
+  requestAnimationFrame(() => {
+    const r = el.getBoundingClientRect(), pad = 6, vh = window.innerHeight, vw = Math.min(window.innerWidth, document.documentElement.clientWidth);
+    Object.assign(hole.style, { left: (r.left - pad) + 'px', top: (r.top - pad) + 'px', width: (r.width + pad * 2) + 'px', height: (r.height + pad * 2) + 'px', borderRadius: el.closest('.nav') || el.classList.contains('avbtn') ? '14px' : '16px' });
+    const bh = bub.offsetHeight, below = r.bottom + 14 + bh < vh - 8;
+    bub.style.top = (below ? r.bottom + 14 : Math.max(10, r.top - 14 - bh)) + 'px';
+    const bw = bub.offsetWidth, cx = r.left + r.width / 2;
+    bub.style.left = Math.max(10, Math.min(vw - bw - 10, cx - bw / 2)) + 'px';
+    bub.style.setProperty('--ax', Math.max(18, Math.min(bw - 18, cx - parseFloat(bub.style.left))) + 'px');
+    bub.classList.toggle('up', !below);
+  });
 }
 
 // ---------- profil joueur ----------
@@ -988,6 +1032,7 @@ function render() {
   else if (S.view === 'setlist') html = viewSetlist() + nav();
   else if (['bt', 'pf', 'ps'].includes(S.view)) html = (G ? viewGame() : viewGames()) + nav();
   else if (S.view === 'booster') html = viewBooster();
+  html += tourOverlay() + bugSheet();
   if (S.toast) html += `<div class="toast" data-id="${S.toast.id}">${esc(S.toast.msg)}</div>`;
   // garde la position de défilement sur un même écran
   const sc = $app.querySelector('.scroll'), top = sc && lastView === S.view ? sc.scrollTop : 0;
@@ -1000,6 +1045,8 @@ function render() {
   if (keepInput) { if (keepInput.p) document.getElementById('pseudo').value = keepInput.p; if (keepInput.w) document.getElementById('pw').value = keepInput.w; }
   if (S.view === 'booster' && B && B.step === 0 && !B.error) bindPack();
   if (S.view === 'run' && RUN && RUN.phase === 'result') animateResult();
+  if (S.tour != null && S.view === 'home') placeTour();
+  if (S.view === 'home' && S.tour == null && !S.tourAsked && S.profile && S.profile.welcome_done && !tourSeen()) { S.tourAsked = true; setTimeout(() => { if (S.view === 'home' && S.tour == null && !S.sheet) { S.tour = 0; render(); } }, 700); }
 }
 
 // ================= actions =================
@@ -1026,6 +1073,17 @@ const A = {
   authmode: (v) => { S.authMode = v; S.authErr = ''; render(); },
   qclaim: async (code) => { if (S.busy) return; S.busy = true; try { const g = await api.claimQuest(code); await refresh(); sfx.coins(); S.busy = false; toast('Quête terminée : +' + g + ' pts'); } catch (e) { S.busy = false; toast(niceError(e)); } },
   qchest: async () => { if (S.busy) return; S.busy = true; try { await api.claimChest(); await refresh(); sfx.bonus(); S.busy = false; toast('Booster bonus gagné !'); } catch (e) { S.busy = false; toast(niceError(e)); } },
+  bugopen: () => { S.sheet = false; S.bug = true; render(); setTimeout(() => { const t = document.getElementById('bugtxt'); if (t) t.focus(); }, 50); },
+  bugclose: () => { S.bug = false; render(); },
+  bugsend: async () => {
+    if (S.busy) return; const t = document.getElementById('bugtxt'); S.bugText = t ? t.value : S.bugText || '';
+    S.busy = true; render();
+    try { await api.reportBug(S.bugText.trim(), bugPage(), navigator.userAgent.slice(0, 240) + ' · ' + window.innerWidth + 'x' + window.innerHeight); S.busy = false; S.bug = false; S.bugText = ''; sfx.bonus(); toast('Merci ! Signalement envoyé.'); }
+    catch (e) { S.busy = false; toast(niceError(e)); }
+  },
+  tourstart: () => { S.sheet = false; if (S.view !== 'home') go('home'); S.tour = 0; render(); },
+  tournext: () => { if (S.tour >= TOUR.length - 1) return A.tourskip(); S.tour++; render(); },
+  tourskip: () => { S.tour = null; try { localStorage.setItem('rd-tour', '1'); } catch (e) {} const sc = $app.querySelector('.scroll'); if (sc) sc.scrollTop = 0; render(); },
   sheet: () => { S.sheet = true; render(); },
   pedit: (tab) => { const p = S.profile; S.pedit = { avatar: p.avatar && S.counts[p.avatar] ? p.avatar : null, showcase: (p.showcase || []).filter(n => S.counts[n]), bio: p.bio || '', tab: tab || 'avatar' }; if (S.view !== 'profile') go('profile'); else render(); },
   pecancel: () => { S.pedit = null; render(); },
@@ -1125,7 +1183,7 @@ const tilt = (e) => { const v = e.target.closest && e.target.closest('.vcard'); 
 $app.addEventListener('pointermove', tilt); $app.addEventListener('pointerdown', tilt);
 $app.addEventListener('pointerleave', () => document.querySelectorAll('.vcard.tilt').forEach(x => x.classList.remove('tilt')));
 $app.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') setTimeout(() => document.querySelectorAll('.vcard.tilt').forEach(x => x.classList.remove('tilt')), 600); });
-$app.addEventListener('input', (e) => { if (e.target.id === 'pbio') { const c = document.getElementById('pbioc'); if (c) c.textContent = e.target.value.length + '/40'; } });
+$app.addEventListener('input', (e) => { if (e.target.id === 'bugtxt') S.bugText = e.target.value; if (e.target.id === 'pbio') { const c = document.getElementById('pbioc'); if (c) c.textContent = e.target.value.length + '/40'; } });
 $app.addEventListener('click', (e) => {
   const t = e.target.closest('[data-a]');
   if (!t || t.disabled) return;

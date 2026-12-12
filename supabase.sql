@@ -627,3 +627,32 @@ begin
 end $$;
 revoke all on function public.my_quests(), public.claim_quest(text), public.claim_quest_chest() from public, anon;
 grant execute on function public.my_quests(), public.claim_quest(text), public.claim_quest_chest() to authenticated;
+
+-- 18. Signalements de bugs (bêta test) : à lire dans Table Editor > bug_reports
+create table if not exists public.bug_reports (
+  id bigserial primary key,
+  user_id uuid references public.profiles on delete set null,
+  pseudo text,
+  created_at timestamptz not null default now(),
+  message text not null,
+  page text,
+  device text,
+  resolved boolean not null default false
+);
+alter table public.bug_reports enable row level security;
+-- personne ne lit les signalements depuis le site : seulement toi, dans Supabase
+
+create or replace function public.report_bug(p_message text, p_page text, p_device text) returns void
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); m text; n int;
+begin
+  if uid is null then raise exception 'non_connecte'; end if;
+  m := btrim(coalesce(p_message, ''));
+  if char_length(m) < 5 then raise exception 'message_court'; end if;
+  select count(*) into n from public.bug_reports where user_id = uid and created_at > now() - interval '1 day';
+  if n >= 15 then raise exception 'trop_de_signalements'; end if;
+  insert into public.bug_reports (user_id, pseudo, message, page, device)
+  values (uid, (select pseudo from public.profiles where id = uid), left(m, 1000), left(p_page, 80), left(p_device, 300));
+end $$;
+revoke all on function public.report_bug(text, text, text) from public, anon;
+grant execute on function public.report_bug(text, text, text) to authenticated;
