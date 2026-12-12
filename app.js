@@ -642,7 +642,7 @@ const HELP = [
     'À partir de la manche 5, les cartes que tu viens de jouer sont <b>fatiguées</b> et se reposent une manche.']],
   ['🚌', 'La tournée', [
     'Une tournée, c\'est <b>5 dates de 3 manches</b>, donc 15 manches.',
-    'La 3e manche de chaque date est un <b>boss</b> avec une règle spéciale (ta meilleure carte compte 0, objectif plus haut…). Elle est affichée en rouge au-dessus de ta main.',
+    'La 3e manche de chaque date est un <b>boss</b> avec une règle spéciale (ta meilleure carte compte 0, objectif plus haut…). Son affiche te présente sa règle juste avant la manche.',
     'Certaines manches ont aussi un <b>événement</b>, bon ou mauvais.',
     'Au départ, tu choisis un <b>contrat</b> parmi 2 : un avantage et un inconvénient pour toute la tournée.',
     'Bats les 5 boss pour gagner la tournée, puis continue en <b>mode infini</b> si tu veux battre ton record.']],
@@ -675,25 +675,47 @@ function newRun() {
   RUN.rid = null; RUN.over = null;
   const me = RUN; api.startRun().then(id => { me.rid = id; }).catch(() => {});
 }
-const startManche = () => RE.startRound(RUN, poolNums(), !needsSetlist());
+const startManche = () => { RE.startRound(RUN, poolNums(), !needsSetlist()); RUN.dealKey = (RUN.dealKey || 0) + 1; };
+const BON_UI = { inde: ['🦅', '#3D5A80'], studio: ['🎚️', '#6A4C93'], quartier: ['🏘️', '#B5522B'], producteur: ['🎛️', '#2A7F62'], manager: ['💼', '#4A4E69'], feat: ['🤝', '#C08A1E'], disque: ['🥇', '#A67C00'], tete: ['⭐', '#9D2B4B'], equipe: ['👥', '#1F6F8B'] };
+const BOSS_UI = {
+  clash: ['⚔️', '#7A1F1F', "Le rappeur d'en face est venu pour te clasher."],
+  mur: ['🧱', '#5C3B2E', 'Salle pleine à craquer… et très exigeante.'],
+  refus: ['🚫', '#3B2E5C', 'Ton label te lâche ce soir.'],
+  silence: ['🔌', '#1E2A38', 'Le courant saute : pas de deuxième chance.'],
+  difficile: ['🙄', '#5A4712', "Le public n'est pas venu pour les petits."],
+  masque: ['🎭', '#2E2E2E', 'Des inconnus sont montés sur scène avec toi.'],
+  coupure: ['⚡', '#12324A', 'La moitié de la sono est en panne.'],
+};
+const bossUI = (ev) => BOSS_UI[ev && ev.k] || ['👹', '#5A1A1A', ''];
+const TAG_UI = { solo: 'SOLO ×1,5', remix: 'REMIX', producteur: 'PRODUCTEUR', event: 'ÉVÉNEMENT', contract: 'CONTRAT', boss: 'BOSS', zero: '0' };
+function bonusTiles(R) {
+  const slots = RE.maxSlots(R), tiles = [];
+  for (let i = 0; i < slots; i++) {
+    const k = R.bonuses[i];
+    if (!k) { tiles.push('<span class="btile empty"></span>'); continue; }
+    const [ic, col] = BON_UI[k] || ['✨', '#444'];
+    tiles.push(`<button class="btile ${R.newTile === k ? 'land' : ''}" data-a="bontip" data-v="${k}" data-bon="${k}" style="background:${col}" aria-label="${esc(BON[k][0])}"><span class="bi">${ic}</span><span class="bn">${esc(BON[k][0].replace(/^(Le |La )/, ''))}</span></button>`);
+  }
+  const tip = R.tip && BON[R.tip] ? `<span class="small" style="color:#D9D9D9"><b>${esc(BON[R.tip][0])}</b> · ${esc(BON[R.tip][1])}</span>` : '';
+  return `<div class="tiles">${tiles.join('')}</div>${tip}`;
+}
 const chip = (txt, style = '') => `<span style="font-size:12px;font-weight:600;background:var(--s2);padding:6px 11px;border-radius:999px;${style}">${txt}</span>`;
 function runHeader(R, tgt, live) {
   const ratio = R.sel.length && live ? live.total / tgt : 0;
   const inTour = R.manche <= TOUR_LEN;
-  const stage = inTour ? `Date ${dateOf(R.manche)}/${RT.dates} · Manche ${R.manche}` : `Mode infini · Manche ${R.manche}`;
+  const stage = inTour ? `Date ${dateOf(R.manche)}/${RT.dates} · ${RE.cityOf(R.manche)} · Manche ${R.manche}` : `${RE.cityOf(R.manche)} · Manche ${R.manche}`;
   const boss = R.ev && R.ev.boss;
   const chips = [];
   if (R.contract) chips.push(chip('📜 ' + esc(RE.contractName(R.contract)), 'background:rgba(255,255,255,.12)'));
-  R.bonuses.forEach(k => chips.push(chip(BON[k][0])));
   if (R.lv.dep) chips.push(chip('Dép. niv. ' + (R.lv.dep + 1), 'background:#3A1410'));
   if (R.lv.lab) chips.push(chip('Label niv. ' + (R.lv.lab + 1), 'background:#3A1410'));
-  const evBox = R.ev && ['play', 'result'].includes(R.phase) ? `<div style="display:flex;align-items:center;gap:10px;border-radius:8px;padding:9px 12px;background:${boss ? 'rgba(230,51,34,.35)' : RE.evGood(R.ev) ? 'rgba(255,255,255,.08)' : 'rgba(230,51,34,.18)'}"><span style="font-size:11px;font-weight:800;letter-spacing:.5px;color:${boss || !RE.evGood(R.ev) ? 'var(--red2)' : '#fff'}">${boss ? 'BOSS' : 'ÉVÉNEMENT'}</span><span style="display:flex;flex-direction:column"><span style="font-size:14px;font-weight:800">${esc(RE.evName(R.ev))}</span><span class="small muted">${esc(RE.evDesc(R.ev))}</span></span></div>` : '';
-  const showScore = ['play', 'result'].includes(R.phase);
-  return `<div style="padding:22px 16px 0" class="between"><div style="display:flex;flex-direction:column;gap:2px"><span class="h1">${inTour ? 'Tournée' : 'Mode infini'}</span><span class="small muted">${stage} · record manche ${S.profile.record}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span style="display:flex;gap:6px;align-items:center"><button data-a="help" aria-label="Règles" style="width:30px;height:30px;border-radius:50%;border:1px solid #555;background:none;color:#fff;font-weight:800;font-size:14px">?</button><span class="pill">💿 ${R.disques}</span></span>${['play', 'shop', 'contract'].includes(R.phase) ? '<button data-a="quit" style="border:0;background:none;color:var(--t3);font-size:12px;font-weight:600;text-decoration:underline;padding:0">Abandonner</button>' : ''}</div></div>
+  const evBox = R.ev && ['play', 'result'].includes(R.phase) ? `<div style="display:flex;align-items:center;gap:10px;border-radius:8px;padding:9px 12px;background:${boss ? 'rgba(230,51,34,.35)' : RE.evGood(R.ev) ? 'rgba(255,255,255,.08)' : 'rgba(230,51,34,.18)'}"><span style="font-size:11px;font-weight:800;letter-spacing:.5px;color:${boss || !RE.evGood(R.ev) ? 'var(--red2)' : '#fff'}">${boss ? bossUI(R.ev)[0] + ' BOSS' : 'ÉVÉNEMENT'}</span><span style="display:flex;flex-direction:column"><span style="font-size:14px;font-weight:800">${esc(RE.evName(R.ev))}</span><span class="small muted">${esc(RE.evDesc(R.ev))}</span></span></div>` : '';
+  const showScore = R.phase === 'play';
+  return `<div style="padding:22px 16px 0" class="between"><div style="display:flex;flex-direction:column;gap:2px"><span class="h1">${inTour ? 'Tournée' : 'Mode infini'}</span><span class="small muted">${stage} · record ${S.profile.record}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span style="display:flex;gap:6px;align-items:center"><button data-a="help" aria-label="Règles" style="width:30px;height:30px;border-radius:50%;border:1px solid #555;background:none;color:#fff;font-weight:800;font-size:14px">?</button><span class="pill">💿 ${R.disques}</span></span>${['play', 'shop', 'contract'].includes(R.phase) ? '<button data-a="quit" style="border:0;background:none;color:var(--t3);font-size:12px;font-weight:600;text-decoration:underline;padding:0">Abandonner</button>' : ''}</div></div>
 <div style="margin:14px 16px 0;display:flex;flex-direction:column;gap:8px">
-${showScore ? `<div class="between" style="align-items:baseline"><span class="small muted">Objectif <b style="color:#fff">${tgt}</b></span><span id="livescore" style="font-size:26px;font-weight:800;color:${!R.sel.length ? '#6A6A6A' : ratio >= 1 ? '#fff' : '#B3B3B3'}">${R.sel.length && live ? live.total : '–'}</span></div>
+${showScore ? `<div class="between" style="align-items:baseline"><span class="small muted">Objectif ${R.ev && R.ev.boss && R.ev.k === 'mur' ? '🧱 ' : ''}<b style="color:#fff">${tgt}</b></span><span id="livescore" style="font-size:26px;font-weight:800;color:${!R.sel.length ? '#6A6A6A' : ratio >= 1 ? '#fff' : '#B3B3B3'}">${R.sel.length && live ? (R.sel.some(n => (R.masked || []).includes(n)) ? '?' : live.total) : '–'}</span></div>
 <div class="bar"><i style="width:${Math.min(100, Math.round(ratio * 100))}%;background:${ratio >= 1 ? '#E63322' : ratio >= .8 ? '#FF9F43' : '#fff'}"></i></div>` : ''}
-${chips.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap">${chips.join('')}</div>` : ''}${evBox}</div>
+${R.phase !== 'contract' ? bonusTiles(R) : ''}${chips.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap">${chips.join('')}</div>` : ''}${evBox}</div>
 ${S.quit ? `<div class="sheet" data-a="quitno"><div data-stop="1"><span class="h2">Abandonner le run ?</span><span class="small muted">Tu gardes les points des manches déjà gagnées (${(R.manche - 1) * 10} pts, dans la limite de 100 par jour).</span><button class="btn btn-red full" data-a="quityes">Abandonner</button><button class="btn btn-ghost full" data-a="quitno">Continuer le run</button></div></div>` : ''}`;
 }
 function viewRun() {
@@ -707,27 +729,49 @@ function viewRun() {
     body = `<div class="scroll" style="gap:12px;padding-top:8px"><span style="font-size:24px;font-weight:800">Choisis ton contrat</span><span class="muted small" style="margin-bottom:4px">Il s'applique à toute la tournée : un avantage, un inconvénient. 5 dates de 3 manches, la 3e est toujours un boss.</span>
 <button data-a="help" style="align-self:flex-start;border:0;background:none;color:var(--red2);font-size:13px;font-weight:700;padding:0;margin-top:-4px">Comment ça marche ?</button>
 ${R.offers.map((c, i) => `<button class="bonus pop" style="animation-delay:${i * .08}s;padding:18px" data-a="contract" data-v="${i}"><span class="ini">📜</span><span style="display:flex;flex-direction:column;gap:4px"><span style="font-size:17px;font-weight:800">${esc(RE.contractName(c))}</span><span class="muted small">${esc(RE.contractDesc(c))}</span></span></button>`).join('')}</div>`;
+  } else if (R.phase === 'bossintro') {
+    const [ic, col, tag] = bossUI(R.ev);
+    body = `<div class="scroll" style="align-items:center;justify-content:center;padding-top:6px">
+<div class="poster" style="--bc:${col}"><div class="prays"></div>
+<span class="pk">BOSS · DATE ${dateOf(R.manche) <= RT.dates ? dateOf(R.manche) : '∞'} · ${esc(RE.cityOf(R.manche).toUpperCase())}</span>
+<span class="pic">${ic}</span>
+<span class="pname">${esc(RE.evName(R.ev))}</span>
+<span class="ptag">${esc(tag)}</span>
+<span class="prule">${esc(RE.evDesc(R.ev))}</span>
+<span class="pfoot">Objectif <b>${tgt}</b> · victoire : +3 💿 en plus</span></div>
+<button class="btn btn-red full" style="margin-top:18px" data-a="bossgo">Monter sur scène</button></div>`;
   } else if (R.phase === 'play') {
-    const hand = R.hand.map(n => { const c = BY[n], t = TH[c.r], on = R.sel.includes(n), rx = R.remix[n] || 0; return `<button class="hcard ${on ? 'on' : ''}" data-a="pick" data-v="${n}" aria-pressed="${on}" style="background:${t.mini}" aria-label="${esc(c.name)}, note ${c.note + rx}, ${esc(c.dep)}">${photo(c, false, 116, t.silM, 'left:-6px;top:22px')}<div style="position:relative" class="between"><span style="display:flex;flex-direction:column;gap:3px;align-items:flex-start"><span style="font-family:Anton,sans-serif;font-size:20px;line-height:1;color:${t.accent}">${c.note + rx}</span>${rx ? '<span style="font-size:9px;font-weight:800;background:var(--red);color:#fff;padding:2px 5px;border-radius:999px">REMIX +' + rx + '</span>' : ''}${isLone(c) ? '<span style="font-size:9px;font-weight:800;letter-spacing:.5px;background:#fff;color:#121212;padding:2px 5px;border-radius:999px">SOLO ×1,5</span>' : ''}</span>${on ? IC.tick : ''}</div><div style="position:relative;display:flex;flex-direction:column;gap:1px;background:linear-gradient(to bottom,rgba(18,18,18,0),rgba(18,18,18,.92) 28%);margin:0 -8px -8px;padding:14px 8px 7px"><span style="font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span><span style="font-size:11px;color:#B3B3B3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.dep)} · ${esc(c.label)}</span></div></button>`; }).join('');
+    const fresh = R.dealSeen !== R.dealKey; R.dealSeen = R.dealKey;
+    const selC = R.sel.map(n => BY[n]);
+    const masked = R.masked || [], bossK = R.ev && R.ev.boss ? R.ev.k : '';
+    const zeroN = live && live.steps ? live.steps.filter(x => x.t === 'card' && x.tags.includes('zero')).map(x => R.sel[x.i]) : [];
+    const stampOf = (c) => zeroN.includes(c.num) ? '⚔️ 0' : (bossK === 'refus' && c.label === R.ev.lab) || (bossK === 'difficile' && c.r === 'C') ? '−50 %' : '';
+    const shared = (c) => { for (const o of selC) { const d = c.dep.split('/').find(x => o.dep.split('/').includes(x)); if (d) return d; if (o.label === c.label) return c.label; } return ''; };
+    const hand = R.hand.map((n, i) => { const c = BY[n], t = TH[c.r], on = R.sel.includes(n), rx = R.remix[n] || 0, mk = !on && R.sel.length && !masked.includes(n) ? shared(c) : '', st = stampOf(c);
+      if (masked.includes(n)) return `<button class="hcard masked ${on ? 'on' : ''} ${fresh ? 'deal' : ''}" data-a="pick" data-v="${n}" aria-pressed="${on}" style="${fresh ? 'animation-delay:' + (i * 0.08) + 's' : ''}" aria-label="Carte masquée"><span class="mq">🎭</span><span class="mqt">?</span>${on ? '<span style="position:absolute;top:8px;right:8px">' + IC.tick + '</span>' : ''}</button>`;
+      return `<button class="hcard ${on ? 'on' : ''} ${mk ? 'match' : ''} ${fresh ? 'deal' : ''}" data-a="pick" data-v="${n}" aria-pressed="${on}" style="background:${t.mini};${fresh ? 'animation-delay:' + (i * 0.08) + 's' : ''}" aria-label="${esc(c.name)}, note ${c.note + rx}, ${esc(c.dep)}">${photo(c, false, 116, t.silM, 'left:-6px;top:22px')}${mk ? `<span class="mtag">🔗 ${esc(mk)}</span>` : ''}${st ? `<span class="bstamp">${st}</span>` : ''}<div style="position:relative" class="between"><span style="display:flex;flex-direction:column;gap:3px;align-items:flex-start"><span style="font-family:Anton,sans-serif;font-size:20px;line-height:1;color:${t.accent}">${c.note + rx}</span>${rx ? '<span style="font-size:9px;font-weight:800;background:var(--red);color:#fff;padding:2px 5px;border-radius:999px">REMIX +' + rx + '</span>' : ''}${isLone(c) ? '<span style="font-size:9px;font-weight:800;letter-spacing:.5px;background:#fff;color:#121212;padding:2px 5px;border-radius:999px">SOLO ×1,5</span>' : ''}</span>${on ? IC.tick : ''}</div><div style="position:relative;display:flex;flex-direction:column;gap:1px;background:linear-gradient(to bottom,rgba(18,18,18,0),rgba(18,18,18,.92) 28%);margin:0 -8px -8px;padding:14px 8px 7px"><span style="font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span><span style="font-size:11px;color:#B3B3B3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.dep)} · ${esc(c.label)}</span></div></button>`; }).join('');
     const ready = R.sel.length === maxSel;
     body = `<div class="scroll" style="padding-top:6px;gap:12px">
 ${R.rest && R.rest.length && R.manche >= RT.fatigueFrom ? `<p class="small muted" style="margin:0">Fatigue : ${R.rest.map(n => esc(BY[n].name)).join(', ')} se repose${R.rest.length > 1 ? 'nt' : ''} cette manche.</p>` : ''}
 <div class="between" style="align-items:baseline"><span style="font-size:18px;font-weight:700">Ta main</span><span class="small muted">${R.sel.length} / ${maxSel} choisies</span></div>
 <div class="hand">${hand}</div>
-<div><div class="line"><span class="muted">Notes des cartes</span><span style="font-weight:700">${live.base}</span></div>${live.lines.map(l => `<div class="line pop"><span>${esc(l[0])}</span><b>${l[1]}</b></div>`).join('')}${live.lines.length ? '' : '<p class="muted small" style="margin:8px 0 0">Même département ou même label : multiplicateur.</p>'}</div>
-<div style="margin-top:auto;display:flex;gap:10px"><button class="btn" style="flex:1;font-size:15px;font-weight:700;background:transparent;${R.rerolls > 0 ? 'border:1px solid #727272;color:#fff' : 'border:1px solid #333;color:#5A5A5A'}" data-a="reroll">Relancer · ${R.rerolls}</button><button class="btn ${ready ? 'btn-red' : 'btn-off'}" style="flex:1.5;font-size:15px" data-a="play" ${ready ? '' : 'disabled'}>Jouer le son</button></div></div>`;
+${R.sel.length && R.sel.some(n => (R.masked || []).includes(n)) ? `<div class="pm small-pm"><div class="pmbox pts"><span>POINTS</span><b>?</b></div><span class="pmx">×</span><div class="pmbox mul"><span>MULTI</span><b>?</b></div><span class="pmx">=</span><div class="pmbox tot"><span>SCORE</span><b>?</b></div></div><p class="muted small" style="margin:0">Une carte masquée est dans ton son : surprise au moment de jouer.</p>` : R.sel.length ? `<div class="pm small-pm"><div class="pmbox pts"><span>POINTS</span><b>${live.base}</b></div><span class="pmx">×</span><div class="pmbox mul"><span>MULTI</span><b>${fr(live.mult)}</b></div><span class="pmx">=</span><div class="pmbox tot"><span>SCORE</span><b>${live.total}</b></div></div>
+<div>${live.lines.map(l => `<div class="line"><span>${esc(l[0])}</span><b>${l[1]}</b></div>`).join('')}</div>` : '<p class="muted small" style="margin:0">Choisis tes cartes. Même département ou même label = multiplicateur : les cartes compatibles s\'allument quand tu en sélectionnes une.</p>'}
+<div style="margin-top:auto;display:flex;gap:10px"><button class="btn" style="flex:1;font-size:15px;font-weight:700;background:transparent;${R.rerolls > 0 ? 'border:1px solid #727272;color:#fff' : 'border:1px solid #333;color:#5A5A5A'}" data-a="reroll">${bossK === 'silence' && R.rerolls <= 0 ? '🔌 Coupé' : 'Relancer · ' + R.rerolls}</button><button class="btn ${ready ? 'btn-red' : 'btn-off'}" style="flex:1.5;font-size:15px" data-a="play" ${ready ? '' : 'disabled'}>Jouer le son</button></div></div>`;
   } else if (R.phase === 'result') {
-    const L = R.last, last15 = L.won && R.manche === TOUR_LEN && !R.tourWon;
-    body = `<div class="scroll" style="align-items:center;gap:14px;padding-top:14px" id="resarea">
-<div class="played">${L.cards.map((n, i) => { const c = BY[n], t = TH[c.r]; return `<div class="flyin" style="width:${L.cards.length > 3 ? 78 : 98}px;height:${L.cards.length > 3 ? 112 : 136}px;border-radius:8px;position:relative;overflow:hidden;padding:7px;background:${t.mini};display:flex;flex-direction:column;justify-content:space-between;animation-delay:${i * .12}s">${photo(c, false, 108, t.silM, 'left:-6px;top:20px')}<span style="position:relative;font-family:Anton,sans-serif;font-size:18px;line-height:1;color:${t.accent}">${c.note + (R.remix[n] || 0)}</span><span style="position:relative;font-size:12px;font-weight:800;background:linear-gradient(to bottom,rgba(18,18,18,0),rgba(18,18,18,.92) 30%);margin:0 -7px -7px;padding:12px 7px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span></div>`; }).join('')}</div>
-<div style="display:flex;flex-direction:column;align-items:center;gap:8px;min-height:92px">${L.pops.map((t, i) => `<span class="combo" style="animation-delay:${.6 + i * .35}s">${esc(t)}</span>`).join('')}</div>
-<div style="position:relative;display:flex;flex-direction:column;align-items:center;gap:2px"><span class="bigscore" id="bigscore">0</span><span class="muted" style="font-size:14px">objectif ${L.tgt}</span><div id="burstbox" class="fx burstc" style="top:36px;margin:0"></div></div>
-<div id="verdict" class="hidden" style="display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center"><span style="font-size:24px;font-weight:800">${L.won ? (L.boss ? 'Boss battu !' : 'Objectif battu') : 'Pas assez'}</span><span class="muted" style="font-size:14px;max-width:300px">${L.won ? '+' + L.gain + ' disques pour la boutique' + (L.boss ? ' (dont +3 pour le boss)' : '') : 'Il te manquait ' + Math.max(0, L.tgt - L.score) + ' points.'}</span></div>
+    const L = R.last, last15 = L.won && R.manche === TOUR_LEN && !R.tourWon, settled = R.anim && R.anim.vt > 900, big = L.cards.length > 3;
+    body = `<div class="scroll" style="align-items:center;gap:14px;padding-top:14px" id="resarea" data-a="resfast">
+<div class="played">${L.cards.map((n, i) => { const c = BY[n], t = TH[c.r]; return `<div id="rc${i}" class="rcard ${settled ? '' : 'flyin'}" style="width:${big ? 78 : 98}px;height:${big ? 112 : 136}px;border-radius:8px;position:relative;padding:7px;background:${t.mini};display:flex;flex-direction:column;justify-content:space-between;animation-delay:${i * .12}s"><div style="position:absolute;inset:0;overflow:hidden;border-radius:8px">${photo(c, false, 108, t.silM, 'left:-6px;top:20px')}</div><span style="position:relative;font-family:Anton,sans-serif;font-size:18px;line-height:1;color:${t.accent}">${c.note + (R.remix[n] || 0)}</span><span style="position:relative;font-size:12px;font-weight:800;background:linear-gradient(to bottom,rgba(18,18,18,0),rgba(18,18,18,.92) 30%);margin:0 -7px -7px;padding:12px 7px 6px;border-radius:0 0 8px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span></div>`; }).join('')}</div>
+<div id="pops" class="pops"></div>
+<div class="pm" id="pm"><div class="pmbox pts"><span>POINTS</span><b id="pmpts">0</b></div><span class="pmx">×</span><div class="pmbox mul"><span>MULTI</span><b id="pmmul">1</b></div></div>
+<div style="position:relative;display:flex;flex-direction:column;align-items:center;gap:2px"><div id="flames" class="flames"></div><span class="bigscore" id="bigscore" style="visibility:hidden">0</span><span class="muted" style="font-size:14px">objectif ${L.tgt}</span><div id="burstbox" class="fx burstc" style="top:36px;margin:0"></div></div>
+<div id="verdict" class="hidden" style="display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center">${L.boss ? `<span class="rstamp ${L.won ? '' : 'lost'}">${L.won ? bossUI(R.ev)[0] + ' BOSS BATTU' : 'LE BOSS T\'A EU'}</span>` : ''}<span style="font-size:24px;font-weight:800">${L.won ? (L.boss ? 'Boss battu !' : 'Objectif battu') : 'Pas assez'}</span><span class="muted" style="font-size:14px;max-width:300px">${L.won ? '+' + L.gain + ' disques pour la boutique' + (L.boss ? ' (dont +3 pour le boss)' : '') : 'Il te manquait ' + Math.max(0, L.tgt - L.score) + ' points.'}</span></div>
+<span id="skiphint" class="small muted" style="margin-top:auto">Touche l'écran pour accélérer</span>
 <button id="vbtn" class="btn btn-red full hidden" style="margin-top:auto" data-a="after">${!L.won ? 'Voir le bilan' : last15 ? 'Fin de la tournée' : 'Aller à la boutique'}</button></div>`;
   } else if (R.phase === 'shop') {
     const items = R.shop.map((it, i) => {
       const full = it.kind === 'bonus' && R.bonuses.length >= RE.maxSlots(R), can = !it.bought && !full && R.disques >= it.price;
-      return `<div class="bonus" style="cursor:default;${it.bought ? 'opacity:.45' : ''}"><span class="ini" style="font-size:${it.kind === 'bonus' ? 22 : 18}px">${it.kind === 'bonus' ? BON[it.k][0].replace(/^(Le |La )/, '').charAt(0) : it.kind === 'level' ? '⬆' : '🎛'}</span><span style="flex:1;display:flex;flex-direction:column;gap:3px;min-width:0"><span style="font-size:15px;font-weight:700">${esc(RE.itemName(it))}</span><span class="muted small">${esc(RE.itemDesc(it))}</span></span><button class="btn btn-sm ${can ? 'btn-red' : 'btn-off'}" data-a="buy" data-v="${i}" ${can ? '' : 'disabled'}>${it.bought ? 'Acheté' : full ? 'Plein' : '💿 ' + it.price}</button></div>`;
+      return `<div class="bonus" style="cursor:default;${it.bought ? 'opacity:.45' : ''}"><span class="ini" style="font-size:20px;${it.kind === 'bonus' && BON_UI[it.k] ? 'background:' + BON_UI[it.k][1] : ''}">${it.kind === 'bonus' ? (BON_UI[it.k] || ['✨'])[0] : it.kind === 'level' ? '⬆️' : '🎧'}</span><span style="flex:1;display:flex;flex-direction:column;gap:3px;min-width:0"><span style="font-size:15px;font-weight:700">${esc(RE.itemName(it))}</span><span class="muted small">${esc(RE.itemDesc(it))}</span></span><button class="btn btn-sm ${can ? 'btn-red' : 'btn-off'}" data-a="buy" data-v="${i}" ${can ? '' : 'disabled'}>${it.bought ? 'Acheté' : full ? 'Plein' : '💿 ' + it.price}</button></div>`;
     }).join('');
     const nextBoss = isBossRound(R.manche + 1);
     body = `<div class="scroll" style="gap:10px;padding-top:8px">
@@ -743,26 +787,75 @@ ${items}
     body = `<div class="scroll" style="align-items:center;justify-content:center;text-align:center;gap:12px"><span style="font-size:14px;font-weight:700;color:var(--red2)">Fin du run</span><span style="font-size:40px;font-weight:900;letter-spacing:-1px;line-height:1.05">${R.abandoned ? 'Run abandonné' : R.tourWon && reached > TOUR_LEN ? 'Manche ' + reached + ' 🏆' : 'Manche ' + reached + ' atteinte'}</span><span class="small muted">${reached <= TOUR_LEN ? 'Date ' + dateOf(reached) + ' sur ' + RT.dates : 'Tournée gagnée, puis mode infini'}</span>${o && o.record_bonus ? '<span style="font-size:14px;font-weight:800;background:var(--red);padding:6px 14px;border-radius:999px">Nouveau record ! +' + o.record_bonus + ' pts</span>' : ''}<span class="muted" style="font-size:14px;max-width:290px">Ton record : manche ${S.profile.record}. 10 points par manche, jusqu'à 100 points par jour. Battre ton record rapporte toujours 50 points en plus.</span><span style="font-size:18px;font-weight:800;background:var(--s2);padding:8px 16px;border-radius:999px;margin-top:4px">${o ? (o.error ? 'Points non enregistrés' : '+' + (o.gain + (o.record_bonus || 0)) + ' pts') : '…'}</span>${o && !o.error && o.capped ? '<span class="small muted">Plafond de 100 points du jour atteint : reviens demain pour en regagner.</span>' : ''}${o && o.error ? `<span class="small" style="color:var(--red2)">${esc(o.error)}</span>` : ''}<button class="btn btn-red full" style="margin-top:14px" data-a="newrun" ${o ? '' : 'disabled'}>Nouveau run</button></div>`;
   }
   if (S.help == null && R.phase === 'contract' && !helpSeen()) S.help = 0;
-  return `<div class="screen" id="runscreen">${runHeader(R, tgt, live)}${body}${S.help != null ? viewHelp() : ''}</div>`;
+  const bm = R.ev && R.ev.boss && ['bossintro', 'play', 'result'].includes(R.phase);
+  return `<div class="screen ${bm ? 'bossmode' : ''}" id="runscreen" ${bm ? `style="--bc:${bossUI(R.ev)[1]}"` : ''}>${runHeader(R, tgt, live)}${body}${S.help != null ? viewHelp() : ''}</div>`;
 }
-// Animation du résultat. Elle repart d'elle-même si l'écran est redessiné entre-temps,
-// et un minuteur de secours affiche toujours le verdict.
+// Animation du résultat : cartes une par une → Points, combos → Multi, puis les deux se percutent.
+// Horloge virtuelle (R.anim.vt) : un appui accélère, et l'état est restauré si l'écran est redessiné.
+const RES_T = { start: 750, card: 430, add: 520, mult: 620, gap: 250, merge: 850 };
+function resSchedule(L) {
+  let t = RES_T.start; const out = [];
+  L.steps.forEach(st => { out.push({ at: t, st }); t += st.t === 'card' ? RES_T.card : st.t === 'add' ? RES_T.add : RES_T.mult; });
+  return { list: out, merge: t + RES_T.gap, end: t + RES_T.gap + RES_T.merge };
+}
+const ease3 = (k) => 1 - Math.pow(1 - k, 3);
+function trigTile(src) { (src || []).forEach(k => { const el = document.querySelector(`.btile[data-bon="${k}"]`); if (!el) return; el.classList.remove('trig'); void el.offsetWidth; el.classList.add('trig'); const b = document.createElement('span'); b.className = 'bub'; b.textContent = BON[k][0]; el.appendChild(b); setTimeout(() => b.remove(), 1000); }); }
+function bump(el) { if (!el) return; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
 function animateResult() {
   const R = RUN, L = R && R.last;
   if (!L || R.phase !== 'result') return;
-  const delay = 700 + L.pops.length * 350, dur = 900;
-  if (!R.resStart) R.resStart = Date.now();
-  const id = (R.animId = (R.animId || 0) + 1);
-  let ticks = 0;
+  const S2 = resSchedule(L);
+  if (!R.anim) R.anim = { vt: 0, speed: matchMedia('(prefers-reduced-motion: reduce)').matches ? 30 : 1, done: 0, fin: false };
+  const A = R.anim, id = (A.id = (A.id || 0) + 1);
+  let last = performance.now(), tickN = 0;
+  // remet l'écran dans l'état correspondant aux étapes déjà jouées (après un redessin)
+  const restore = () => {
+    let pts = 0, mul = 1; const bubs = [];
+    S2.list.slice(0, A.done).forEach(({ st }) => {
+      if (st.t === 'card') { pts += st.v; const el = document.getElementById('rc' + st.i); if (el) { el.classList.remove('flyin'); el.classList.add('done'); if (st.tags.includes('zero')) el.classList.add('zero'); } }
+      else if (st.t === 'add') { pts += st.v; bubs.push(st.label); } else { mul *= st.v; bubs.push(st.label); }
+    });
+    const pe = document.getElementById('pmpts'), me = document.getElementById('pmmul'), po = document.getElementById('pops');
+    if (pe) pe.textContent = pts; if (me) me.textContent = fr(Math.round(mul * 100) / 100);
+    if (po && po.children.length !== bubs.length) po.innerHTML = bubs.map(b => `<span class="combo" style="animation:none">${esc(b)}</span>`).join('');
+    return { pts, mul };
+  };
+  let st0 = restore(), pts = st0.pts, mul = st0.mul;
+  const fire = (st, j) => {
+    if (st.t === 'card') {
+      pts += st.v;
+      const el = document.getElementById('rc' + st.i);
+      if (el) {
+        el.classList.remove('flyin', 'lit'); void el.offsetWidth; el.classList.add('lit', 'done');
+        if (st.tags.includes('zero')) el.classList.add('zero');
+        const f = document.createElement('span'); f.className = 'fnum'; f.textContent = st.tags.includes('zero') ? '0' : '+' + st.v; el.appendChild(f); setTimeout(() => f.remove(), 900);
+        const shown = st.tags.filter(t => t !== 'zero' && TAG_UI[t]);
+        if (shown.length) { const b = document.createElement('span'); b.className = 'bub'; b.textContent = TAG_UI[shown[0]] + (shown.length > 1 ? ' +' + (shown.length - 1) : ''); el.appendChild(b); setTimeout(() => b.remove(), 1000); }
+      }
+      if (st.tags.includes('producteur')) trigTile(['producteur']);
+      try { sfx.land(st.i); } catch (e) {}
+      const pe = document.getElementById('pmpts'); if (pe) { pe.textContent = pts; bump(pe.parentNode); }
+    } else {
+      if (st.t === 'add') { pts += st.v; const pe = document.getElementById('pmpts'); if (pe) { pe.textContent = pts; bump(pe.parentNode); } }
+      else { mul *= st.v; const me = document.getElementById('pmmul'); if (me) { me.textContent = fr(Math.round(mul * 100) / 100); bump(me.parentNode); } }
+      const po = document.getElementById('pops'); if (po) { const c = document.createElement('span'); c.className = 'combo'; c.textContent = st.label; po.appendChild(c); }
+      trigTile(st.src);
+      try { sfx.combo(j); } catch (e) {}
+    }
+  };
   const finish = () => {
     if (RUN !== R || R.phase !== 'result') return;
+    A.fin = true; A.vt = Math.max(A.vt, S2.end);
     const el = document.getElementById('bigscore'); if (!el) return;
-    el.textContent = L.score; el.style.color = L.won ? '#fff' : '#FF5A4A';
-    const v = document.getElementById('verdict'), btn = document.getElementById('vbtn');
-    if (v) v.classList.remove('hidden'); if (btn) btn.classList.remove('hidden');
+    restore();
+    const pm = document.getElementById('pm'); if (pm) pm.classList.add('merged');
+    el.style.visibility = 'visible'; el.textContent = L.score; el.style.color = L.won ? '#fff' : '#FF5A4A';
+    if (L.big) { el.classList.add('fire'); const fl = document.getElementById('flames'); if (fl && !fl.children.length) fl.innerHTML = Array.from({ length: 9 }, (_, i) => `<i class="flame" style="left:${8 + i * 10.5}%;animation-delay:${(i * 0.13) % 0.9}s;animation-duration:${0.8 + (i % 3) * 0.2}s"></i>`).join(''); }
+    const v = document.getElementById('verdict'), btn = document.getElementById('vbtn'), hint = document.getElementById('skiphint');
+    if (v) v.classList.remove('hidden'); if (btn) btn.classList.remove('hidden'); if (hint) hint.remove();
     if (R.resFx) return;
     R.resFx = true;
-    try { if (L.won) sfx.win(L.big || L.boss); else sfx.lose(); } catch (e) {}
+    try { if (L.won) sfx.win(L.big || L.boss); else sfx.lose(); if (L.boss) setTimeout(() => sfx.stamp(), 250); } catch (e) {}
     const sc = document.getElementById('runscreen');
     if (!sc) return;
     if (L.big || !L.won) { sc.classList.remove('shakeit'); void sc.offsetWidth; sc.classList.add('shakeit'); }
@@ -771,17 +864,25 @@ function animateResult() {
       if (box) box.innerHTML = Array.from({ length: 14 }, (_, i) => { const z = 6 + (i % 3) * 3; return `<div style="transform:rotate(${Math.round(i * 360 / 14)}deg)"><i style="top:-${z / 2}px;width:${z}px;height:${z}px;background:${cols[i % 3]};animation-duration:.9s"></i></div>`; }).join('');
     } else { const f = document.createElement('div'); f.className = 'redflash'; sc.appendChild(f); }
   };
+  if (A.fin) return finish();
+  let merging = false;
   const step = () => {
-    if (RUN !== R || R.animId !== id || R.phase !== 'result') return;
-    const el = document.getElementById('bigscore'); if (!el) return;
-    const k = Math.min(1, Math.max(0, (Date.now() - R.resStart - delay) / dur));
-    if (k >= 1) return finish();
-    el.textContent = Math.round(L.score * (1 - Math.pow(1 - k, 3)));
-    if (k > 0 && ++ticks % 3 === 0) { try { sfx.tick(k); } catch (e) {} }
+    if (RUN !== R || A.id !== id || R.phase !== 'result') return;
+    const now = performance.now(); A.vt += (now - last) * A.speed; last = now;
+    while (A.done < S2.list.length && S2.list[A.done].at <= A.vt) { fire(S2.list[A.done].st, A.done); A.done++; }
+    if (A.vt >= S2.merge) {
+      const el = document.getElementById('bigscore'), pm = document.getElementById('pm');
+      if (!merging) { merging = true; if (pm) pm.classList.add('merged'); try { sfx.whoosh(); } catch (e) {} }
+      const k = Math.min(1, (A.vt - S2.merge) / RES_T.merge);
+      if (el) { el.style.visibility = 'visible'; el.textContent = Math.round(L.score * ease3(k)); if (++tickN % 3 === 0) { try { sfx.tick(k); } catch (e) {} } }
+      if (k >= 1) return finish();
+    }
     requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
-  setTimeout(() => { if (R.animId === id) finish(); }, Math.max(0, R.resStart + delay + dur + 300 - Date.now()));
+  // secours : si l'animation est bloquée (onglet en arrière-plan…), on affiche quand même le verdict
+  const guard = () => { if (RUN !== R || A.id !== id || A.fin || R.phase !== 'result') return; if (performance.now() - last > 700) { A.vt += performance.now() - last; last = performance.now(); while (A.done < S2.list.length && S2.list[A.done].at <= A.vt) { pts += 0; A.done++; } if (A.vt >= S2.end) return finish(); } setTimeout(guard, 400); };
+  setTimeout(guard, 400);
 }
 function finishRun(abandoned = false) {
   const R = RUN; R.phase = 'over'; R.over = null; R.abandoned = abandoned; S.quit = false; render();
@@ -867,15 +968,17 @@ const A = {
   helpnext: () => { S.help = Math.min(HELP.length - 1, S.help + 1); render(); },
   helpprev: () => { S.help = Math.max(0, S.help - 1); render(); },
   helpclose: () => { S.help = null; try { localStorage.setItem('rd-help-run', '1'); } catch (e) {} render(); },
+  resfast: () => { const A = RUN && RUN.anim; if (A && !A.fin) A.speed = A.speed < 4 ? 4 : 30; },
+  bontip: (k) => { const R = RUN; R.tip = R.tip === k ? null : k; render(); },
   contract: (i) => { const R = RUN; R.contract = R.offers[+i]; if (R.contract.k === 'street') R.disques += 4; sfx.bonus(); R.phase = 'play'; startManche(); render(); },
   pick: (n) => { const R = RUN, max = RE.handSize(R), i = R.sel.indexOf(n); if (i >= 0) { R.sel.splice(i, 1); sfx.deselect(); } else if (R.sel.length < max) { R.sel.push(n); sfx.select(); } render(); },
-  reroll: () => { const R = RUN; if (R.rerolls <= 0) return; R.rerolls--; R.hand = RE.drawHand(R, poolNums(), !needsSetlist()); R.sel = []; render(); },
+  reroll: () => { const R = RUN; if (R.rerolls <= 0) return; R.rerolls--; R.hand = RE.drawHand(R, poolNums(), !needsSetlist()); RE.bossHand(R); R.sel = []; R.dealKey = (R.dealKey || 0) + 1; sfx.flip(); render(); },
   play: () => {
     const R = RUN, res = calc(R.sel.map(n => BY[n]), R), tgt = target(R), boss = isBossRound(R.manche), won = res.total >= tgt;
-    R.last = { score: res.total, tgt, won, boss, pops: res.pops, cards: R.sel.slice(), big: res.total >= tgt * 1.5, gain: won ? RE.disquesFor(res.total, tgt, boss) : 0 };
+    R.last = { score: res.total, tgt, won, boss, steps: res.steps, cards: R.sel.slice(), big: res.total >= tgt * 1.5, gain: won ? RE.disquesFor(res.total, tgt, boss) : 0 };
     if (won) R.disques += R.last.gain;
-    R.resStart = 0; R.resFx = false; R.phase = 'result'; render();
-    sfx.whoosh(); R.last.cards.forEach((_, i) => setTimeout(() => sfx.land(i), 380 + i * 120)); R.last.pops.forEach((_, i) => setTimeout(() => sfx.combo(i), 650 + i * 350));
+    R.anim = null; R.resFx = false; R.tip = null; R.phase = 'result'; render();
+    sfx.whoosh();
   },
   after: () => {
     const R = RUN;
@@ -887,11 +990,12 @@ const A = {
     const R = RUN, it = R.shop[+i];
     if (!it || it.bought || R.disques < it.price || (it.kind === 'bonus' && R.bonuses.length >= RE.maxSlots(R))) return;
     R.disques -= it.price; it.bought = true;
-    if (it.kind === 'bonus') R.bonuses.push(it.k); else if (it.kind === 'level') R.lv[it.k]++; else R.remix[it.k] = (R.remix[it.k] || 0) + RT.remixPts;
+    if (it.kind === 'bonus') { R.bonuses.push(it.k); R.newTile = it.k; setTimeout(() => { if (R.newTile === it.k) R.newTile = null; }, 900); } else if (it.kind === 'level') R.lv[it.k]++; else R.remix[it.k] = (R.remix[it.k] || 0) + RT.remixPts;
     sfx.coins(); render();
   },
   shopreroll: () => { const R = RUN, p = RE.priceOf(R, 'reroll'); if (R.disques < p) return; R.disques -= p; sfx.flip(); goShop(); },
-  nextround: () => { const R = RUN; R.rest = R.manche + 1 >= RT.fatigueFrom ? R.last.cards.slice() : []; R.manche++; R.phase = 'play'; startManche(); render(); },
+  nextround: () => { const R = RUN; R.rest = R.manche + 1 >= RT.fatigueFrom ? R.last.cards.slice() : []; R.manche++; startManche(); R.phase = R.ev && R.ev.boss ? 'bossintro' : 'play'; render(); if (R.phase === 'bossintro') { try { sfx.boss(); } catch (e) {} } },
+  bossgo: () => { const R = RUN; R.phase = 'play'; render(); if (R.ev && R.ev.k === 'silence') { const sc = document.getElementById('runscreen'); if (sc) sc.classList.add('blackout'); } },
   woninf: () => goShop(),
   wonend: () => { RUN.manche++; finishRun(); },
   newrun: () => { if (needsSetlist()) { RUN = null; render(); } else { newRun(); render(); } },

@@ -81,19 +81,29 @@ export const BOSSES = {
   refus: ['Le Label refuse', 'Les cartes {lab} comptent moitié et ne font pas de combo label'],
   silence: ['Black-out', 'Aucune relance · objectif +10 %'],
   difficile: ['Public difficile', 'Les Communes comptent moitié'],
+  masque: ['Les Masqués', '2 cartes de ta main sont face cachée'],
+  coupure: ['Coupure de courant', 'Seulement 4 cartes en main'],
 };
+// villes des dates (la tournée), puis tournée mondiale en mode infini
+export const CITIES = ['Lille', 'Lyon', 'Bordeaux', 'Marseille', 'Paris'];
+export const WORLD = ['Bruxelles', 'Genève', 'Montréal', 'Abidjan', 'Dakar'];
+export const cityOf = (m) => { const d = Math.floor((m - 1) / 3); return d < 5 ? CITIES[d] : WORLD[(d - 5) % WORLD.length]; };
 export const evName = (ev) => !ev ? '' : (ev.boss ? BOSSES[ev.k][0] : EVENTS[ev.k][0]).replace('{dep}', ev.dep || '').replace('{lab}', ev.lab || '');
 export const evDesc = (ev) => !ev ? '' : (ev.boss ? BOSSES[ev.k][1] : EVENTS[ev.k][1]).replace(/\{dep\}/g, ev.dep || '').replace(/\{lab\}/g, ev.lab || '');
 export const evGood = (ev) => !!ev && !ev.boss && EVENTS[ev.k][2];
 
-export function pickEvent(m, hand, poolNums, rnd = Math.random) {
+export function pickEvent(m, hand, poolNums, rnd = Math.random, R = null) {
   if (isBossRound(m)) {
     const cs = poolNums.map(n => BY[n]), labC = {};
     cs.forEach(c => { labC[c.label] = (labC[c.label] || 0) + 1; });
     const labs = Object.keys(labC).filter(l => labC[l] >= 2 && labC[l] <= cs.length / 2);
     const commons = cs.filter(c => c.r === 'C').length;
-    const keys = Object.keys(BOSSES).filter(k => (k !== 'refus' || labs.length) && (k !== 'difficile' || commons <= cs.length / 2));
+    let keys = Object.keys(BOSSES).filter(k => (k !== 'refus' || labs.length) && (k !== 'difficile' || commons <= cs.length / 2) && (k !== 'coupure' || !R || handSize(R) < 4));
+    // pas deux fois le même boss avant d'avoir vu les autres
+    const seen = (R && R.bossSeen) || [], fresh = keys.filter(k => !seen.includes(k));
+    if (fresh.length) keys = fresh; else if (R) R.bossSeen = [];
     const k = keys[Math.floor(rnd() * keys.length)];
+    if (R) R.bossSeen = [...(R.bossSeen || []), k];
     return { boss: true, k, lab: k === 'refus' ? labs[Math.floor(rnd() * labs.length)] : undefined };
   }
   if (m < 2) return null;
@@ -169,6 +179,16 @@ export function calc(cards, R) {
   const bonuses = R.bonuses || [], ev = R.ev, c = R.contract, lv = R.lv || { dep: 0, lab: 0 }, remix = R.remix || {};
   const has = (b) => bonuses.includes(b), E = (k) => ev && !ev.boss && ev.k === k, BOSS = (k) => ev && ev.boss && ev.k === k;
   const lines = [], pops = [];
+  // tags[i] : ce qui a modifié la carte i (pour l'animation) ; steps : déroulé du calcul, dans l'ordre
+  const tags = cards.map(() => []), steps = [], tag = (i, t) => { if (!tags[i].includes(t)) tags[i].push(t); };
+  cards.forEach((x, i) => {
+    if (remix[x.num]) tag(i, 'remix');
+    if (has('producteur') && x.r === 'C') tag(i, 'producteur');
+    if ((E('open') && x.r === 'C') || (E('soiree') && deps(x).includes(ev.dep)) || (E('tournee') && isProvince(x))) tag(i, 'event');
+    if (c && ((c.k === 'inde' && x.r === 'C') || (c.k === 'dep' && deps(x).includes(c.dep)))) tag(i, 'contract');
+    if (isLone(x)) tag(i, 'solo');
+    if ((BOSS('refus') && x.label === ev.lab) || (BOSS('difficile') && x.r === 'C')) tag(i, 'boss');
+  });
   let notes = cards.map(x => {
     let n = x.note + (remix[x.num] || 0) + (has('producteur') && x.r === 'C' ? 10 : 0) + (E('open') && x.r === 'C' ? 15 : 0) + (c && c.k === 'inde' && x.r === 'C' ? 15 : 0);
     if (E('soiree') && deps(x).includes(ev.dep)) n *= 2;
@@ -180,7 +200,8 @@ export function calc(cards, R) {
     return Math.round(n);
   });
   if (cards.some(x => remix[x.num])) lines.push(['Remix', 'inclus']);
-  if ((E('absent') || BOSS('clash')) && notes.length) { const i = notes.indexOf(Math.max(...notes)); lines.push([evName(ev), '−' + notes[i]]); notes = notes.map((n, j) => j === i ? 0 : n); }
+  if ((E('absent') || BOSS('clash')) && notes.length) { const i = notes.indexOf(Math.max(...notes)); lines.push([evName(ev), '−' + notes[i]]); tag(i, ev.boss ? 'boss' : 'event'); tags[i].push('zero'); notes = notes.map((n, j) => j === i ? 0 : n); }
+  notes.forEach((n, i) => steps.push({ t: 'card', i, v: n, tags: tags[i] }));
   let base = notes.reduce((s, n) => s + n, 0);
   if (has('producteur') && cards.some(x => x.r === 'C')) lines.push(['Producteur · +10 par Commune', 'inclus']);
   if (E('open') && cards.some(x => x.r === 'C')) lines.push(['Open mic · +15 par Commune', 'inclus']);
@@ -193,22 +214,23 @@ export function calc(cards, R) {
   if (BOSS('difficile') && cards.some(x => x.r === 'C')) lines.push(['Public difficile · Communes moitié', 'inclus']);
   if (has('inde')) {
     const solo = cards.filter((x, i) => !cards.some((o, j) => j !== i && (o.label === x.label || deps(o).some(d => deps(x).includes(d))))).length;
-    if (solo) { base += solo * 20; lines.push(['Indépendant · ' + solo + ' carte' + (solo > 1 ? 's' : ''), '+' + solo * 20]); }
+    if (solo) { base += solo * 20; lines.push(['Indépendant · ' + solo + ' carte' + (solo > 1 ? 's' : ''), '+' + solo * 20]); steps.push({ t: 'add', v: solo * 20, label: 'INDÉPENDANT +' + solo * 20, src: ['inde'] }); }
   }
-  if (has('tete') && cards.length) { const m = Math.max(...notes); base += m; lines.push(["Tête d'affiche · meilleure ×2", '+' + m]); }
+  if (has('tete') && cards.length) { const m = Math.max(...notes); base += m; lines.push(["Tête d'affiche · meilleure ×2", '+' + m]); steps.push({ t: 'add', v: m, label: "TÊTE D'AFFICHE +" + m, src: ['tete'] }); }
   const top = (getter) => { const cnt = {}; cards.forEach(x => getter(x).forEach(v => { cnt[v] = (cnt[v] || 0) + 1; })); let best = '', k = 0; Object.keys(cnt).forEach(x => { if (cnt[x] > k) { k = cnt[x]; best = x; } }); return [best, k]; };
   const plus = E('collab') ? 0.5 : 0;
   let [dep, kDep] = top(deps);
-  if (has('feat') && cards.length >= 2 && kDep < cards.length) kDep += 1;
+  let featUsed = false;
+  if (has('feat') && cards.length >= 2 && kDep < cards.length) { kDep += 1; featUsed = kDep >= 2; }
   const [lab, kLab] = top(x => BOSS('refus') && x.label === ev.lab ? [] : [x.label]);
   let mult = 1;
   const depOff = c && c.k === 'major';
-  if (kDep >= 2 && !depOff) { const m = mt(kDep) + (has('quartier') ? 0.5 : 0) + plus + lv.dep * T.levelStep; mult *= m; lines.push([kDep + ' cartes du ' + dep + (lv.dep ? ' · niv. ' + (lv.dep + 1) : ''), '×' + fr(m)]); pops.push('COMBO ' + dep + ' ×' + fr(m)); }
+  if (kDep >= 2 && !depOff) { const m = mt(kDep) + (has('quartier') ? 0.5 : 0) + plus + lv.dep * T.levelStep; mult *= m; lines.push([kDep + ' cartes du ' + dep + (lv.dep ? ' · niv. ' + (lv.dep + 1) : ''), '×' + fr(m)]); pops.push('COMBO ' + dep + ' ×' + fr(m)); steps.push({ t: 'mult', v: m, label: 'COMBO ' + dep + ' ×' + fr(m), src: [has('quartier') && 'quartier', featUsed && 'feat'].filter(Boolean), kind: 'dep', key: dep }); }
   if (kDep >= 2 && depOff) lines.push(['Signature en major · combo département', '×1']);
-  if (kLab >= 2 && !E('greve')) { const m = mt(kLab) + (has('studio') ? 0.5 : 0) + plus + lv.lab * T.levelStep + (c && c.k === 'major' ? 1 : 0); mult *= m; lines.push([kLab + ' cartes ' + lab + (lv.lab ? ' · niv. ' + (lv.lab + 1) : ''), '×' + fr(m)]); pops.push('COMBO ' + lab + ' ×' + fr(m)); }
+  if (kLab >= 2 && !E('greve')) { const m = mt(kLab) + (has('studio') ? 0.5 : 0) + plus + lv.lab * T.levelStep + (c && c.k === 'major' ? 1 : 0); mult *= m; lines.push([kLab + ' cartes ' + lab + (lv.lab ? ' · niv. ' + (lv.lab + 1) : ''), '×' + fr(m)]); pops.push('COMBO ' + lab + ' ×' + fr(m)); steps.push({ t: 'mult', v: m, label: 'COMBO ' + lab + ' ×' + fr(m), src: [has('studio') && 'studio'].filter(Boolean), kind: 'lab', key: lab }); }
   if (kLab >= 2 && E('greve')) lines.push(['Label en grève', '×1']);
-  if (has('disque')) { mult *= 1.2; lines.push(["Disque d'or", '×1,2']); pops.push("DISQUE D'OR ×1,2"); }
-  return { base, lines, pops, total: Math.round(base * mult) };
+  if (has('disque')) { mult *= 1.2; lines.push(["Disque d'or", '×1,2']); pops.push("DISQUE D'OR ×1,2"); steps.push({ t: 'mult', v: 1.2, label: "DISQUE D'OR ×1,2", src: ['disque'] }); }
+  return { base, lines, pops, steps, notes, mult, total: Math.round(base * mult) };
 }
 
 // ----- utilitaires -----
@@ -228,8 +250,17 @@ export function drawHand(R, poolNums, guarantee, rnd = Math.random) {
 }
 // Démarre la manche courante : événement (ou boss), main, relances.
 export function startRound(R, poolNums, guarantee, rnd = Math.random) {
+  R.ev = null;
   R.hand = drawHand(R, poolNums, guarantee, rnd);
   R.sel = [];
-  R.ev = pickEvent(R.manche, R.hand, poolNums, rnd);
+  R.ev = pickEvent(R.manche, R.hand, poolNums, rnd, R);
+  bossHand(R, rnd);
   R.rerolls = baseRerolls(R);
+}
+// règles de boss qui touchent la main : 4 cartes seulement, ou 2 cartes face cachée
+export function bossHand(R, rnd = Math.random) {
+  R.masked = [];
+  if (!R.ev || !R.ev.boss) return;
+  if (R.ev.k === 'coupure') R.hand = R.hand.slice(0, 4);
+  if (R.ev.k === 'masque') R.masked = shuffle(R.hand, rnd).slice(0, 2);
 }

@@ -92,6 +92,8 @@ const rawSfx = {
     buzz(r === 'S' ? [80, 50, 120] : [60, 40, 90]);
   },
   summary() { [67, 72, 76].forEach((n, i) => tone(N(n), 0.3, { type: 'triangle', vol: 0.15, at: i * 0.08 })); },
+  boss() { [0, 0.32, 0.64].forEach((t, i) => { tone(70 - i * 6, 0.5, { type: 'sine', vol: 0.5, at: t, glide: 38 }); noise(0.18, { vol: 0.22, at: t, type: 'lowpass', f: 900 }); }); [N(50), N(53), N(57)].forEach(f => tone(f, 0.9, { type: 'sawtooth', vol: 0.06, at: 1.0, filter: 1200 })); },
+  stamp() { noise(0.12, { vol: 0.35, type: 'lowpass', f: 1200 }); tone(110, 0.25, { type: 'sine', vol: 0.4, glide: 55 }); },
   whoosh() { noise(0.35, { vol: 0.25, f: 600, f2: 3500, q: 1.2 }); },
   land(i) { tone(180 - i * 10, 0.12, { type: 'sine', vol: 0.3, glide: 70 }); noise(0.06, { vol: 0.12, type: 'lowpass', f: 1500 }); },
   combo(i) { tone(N(67 + i * 5), 0.22, { type: 'square', vol: 0.1, filter: 3000 }); tone(N(79 + i * 5), 0.25, { type: 'triangle', vol: 0.12, at: 0.04 }); },
