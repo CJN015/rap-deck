@@ -327,3 +327,9 @@ button.mini{cursor:pointer;font:inherit}
 .rstamp.lost{background:#2A2A2A;color:#FF5A4A;border:2px solid #FF5A4A;box-shadow:none}
 @keyframes rstamp{0%{transform:rotate(-6deg) scale(3);opacity:0}70%{transform:rotate(-6deg) scale(.92);opacity:1}100%{transform:rotate(-6deg) scale(1)}}
 @media (prefers-reduced-motion:reduce){.bossmode::before,.pic,.prays,.poster{animation:none}}
+/* cartes d'un autre joueur que tu n'as pas */
+.locked.censor{border-style:solid;border-width:1.5px;position:relative;overflow:hidden}
+.locked.censor b{font-size:34px}
+.locked.censor::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.18) 50%,transparent 65%);animation:sheen 2.6s ease-in-out infinite}
+.locked.censor.rS::after,.locked.censor.rL::after{animation-duration:1.6s}
+.secretach{background:repeating-linear-gradient(135deg,var(--s1) 0 12px,#1C1C1C 12px 24px)}

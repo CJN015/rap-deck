@@ -245,10 +245,14 @@ function viewPlayer() {
   if (!LB.player) return '';
   const r = (LB.rows || []).find(x => x.id === LB.player) || { pseudo: '?' };
   const counts = LB.cards ? Object.fromEntries(LB.cards.map(x => [x.card_num, x.qty])) : null;
-  const grid = counts ? CARDS.map(c => counts[c.num] ? cardMini(c) : `<div class="locked"><b>?</b><span>${c.num}</span></div>`).join('') : '';
+  // Cartes qu'il a et que tu n'as pas : on ne montre que la rareté (ni nom ni photo, même dans le code de la page)
+  const mine = S.counts || {}, hidden = counts ? CARDS.filter(c => counts[c.num] && !mine[c.num]).length : 0;
+  const grid = counts ? CARDS.map(c => !counts[c.num] ? `<div class="locked" style="opacity:.45"><b>?</b><span>${c.num}</span></div>`
+    : mine[c.num] ? cardMini(c)
+    : `<div class="locked censor r${c.r}" style="background:${TH[c.r].mini};border-color:${TH[c.r].accent}" aria-label="Carte ${RNAME[c.r]} que tu n'as pas"><b style="color:${TH[c.r].accent}">?</b><span style="color:${TH[c.r].accent};font-weight:800">${RNAME[c.r]}</span></div>`).join('') : '';
   return `<div class="screen" style="position:absolute;inset:0;z-index:35;animation:fade .2s"><div class="scroll">
 <div class="between"><div style="display:flex;align-items:center;gap:12px;min-width:0"><span class="lbav" style="width:48px;height:48px;border-radius:50%;background:var(--red);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;text-transform:uppercase">${esc(r.pseudo.charAt(0))}</span><span style="display:flex;flex-direction:column;min-width:0"><span style="font-size:24px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.pseudo)}</span><span class="small muted">${r.cards != null ? r.cards + '/51 cartes · record manche ' + r.record + ' · série ' + r.streak + ' j' : ''}</span></span></div><button class="btn btn-ghost btn-sm" data-a="lbclose">Fermer</button></div>
-${counts ? `<div class="grid3 wide">${grid}</div>` : '<p class="muted">Chargement…</p>'}
+${counts ? `${hidden ? `<p class="small muted" style="margin:0">🔒 ${hidden} carte${hidden > 1 ? 's' : ''} que tu n'as pas encore : trouve-les en booster pour les découvrir.</p>` : ''}<div class="grid3 wide">${grid}</div>` : '<p class="muted">Chargement…</p>'}
 </div></div>`;
 }
 
@@ -258,6 +262,7 @@ function viewSucces() {
   const total = ACHIEVEMENTS.length, got = ACHIEVEMENTS.filter(a => achProgress(a).claimed).length;
   const item = (a) => {
     const r = achProgress(a), pct = Math.round(r.have / r.need * 100);
+    if (a.hidden && !r.done) return `<div class="tile secretach" style="display:flex;align-items:center;gap:12px"><span style="font-size:26px">🔒</span><span style="display:flex;flex-direction:column;gap:2px;flex:1"><b style="font-size:16px">Succès secret</b><span class="small muted">Continue à jouer pour le découvrir</span></span><span class="small muted">+? pts</span></div>`;
     const minis = a.type === 'set' && a.req.length <= 10 ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${a.req.map(n => { const c = BY[n], own = S.counts[n]; return own ? `<span style="width:30px;height:42px;border-radius:4px;overflow:hidden;border:1.5px solid ${TH[c.r].accent};position:relative;background:${TH[c.r].mini}">${photo(c, false, 30, TH[c.r].silM, '')}</span>` : '<span style="width:30px;height:42px;border-radius:4px;border:1px dashed var(--s3);display:flex;align-items:center;justify-content:center;color:var(--s3);font-weight:800">?</span>'; }).join('')}</div>` : '';
     const btn = r.claimed ? '<span class="small" style="font-weight:800;color:var(--t2)">✓ Obtenu</span>' : r.done ? `<button class="btn btn-red btn-sm" data-a="claim" data-v="${a.code}">+${a.reward} pts</button>` : `<span class="small muted">+${a.reward} pts</span>`;
     const val = a.type === 'set' || a.type === 'cards' || a.type === 'friends' ? r.have + '/' + r.need : (a.type === 'record' ? 'manche ' + r.have + '/' + r.need : r.have + '/' + r.need);
