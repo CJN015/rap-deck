@@ -406,3 +406,5 @@ button.mini{cursor:pointer;font:inherit;color:inherit;text-align:left;transition
 .tbub::before{content:"";position:absolute;top:-7px;left:calc(var(--ax,50%) - 7px);width:14px;height:14px;background:var(--s1);transform:rotate(45deg);box-shadow:-1px -1px 0 rgba(255,255,255,.08)}
 .tbub.up::before{top:auto;bottom:-7px;box-shadow:1px 1px 0 rgba(255,255,255,.08)}
 textarea.finput{font-family:inherit;font-size:15px;color:#fff}
+/* les éléments internes des cartes (z-index:1) restent dans leur carte et ne passent plus par-dessus les boutons */
+.mini,.hcard,.rcard,.locked,.card{isolation:isolate}

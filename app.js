@@ -216,7 +216,7 @@ function viewCollection() {
 <div class="chips">${modes}</div>${chips}
 </div>
 <div class="scroll" style="padding-top:4px;padding-bottom:90px;gap:0"><div class="grid3 wide">${grid}</div>${list.length ? '' : '<p class="muted small" style="text-align:center;margin-top:30px">Aucune carte trouvée pour l\'instant dans ce filtre.</p>'}</div>
-<div style="position:absolute;left:0;right:0;bottom:0;padding:14px 16px 12px;background:linear-gradient(to bottom,rgba(18,18,18,0),#121212 40%)"><button class="btn full ${dup ? 'btn-red' : 'btn-off'}" data-a="convert" ${dup ? '' : 'disabled'}>${dup ? 'Convertir mes doublons · +' + dup + ' pts' : 'Aucun doublon à convertir'}</button></div>
+<div style="position:absolute;left:0;right:0;bottom:0;z-index:5;padding:14px 16px 12px;background:linear-gradient(to bottom,rgba(18,18,18,0),#121212 40%)"><button class="btn full ${dup ? 'btn-red' : 'btn-off'}" data-a="convert" ${dup ? '' : 'disabled'}>${dup ? 'Convertir mes doublons · +' + dup + ' pts' : 'Aucun doublon à convertir'}</button></div>
 ${detailOverlay()}</div>`;
 }
 function detailOverlay() {
@@ -371,7 +371,7 @@ function viewProfileEdit() {
 <div class="row" style="gap:6px;background:var(--s1);border-radius:999px;padding:4px;align-self:flex-start">${[['avatar', 'Photo de profil'], ['vitrine', 'Vitrine · ' + E.showcase.length + '/3']].map(x => `<button class="chip ${E.tab === x[0] ? 'on' : ''}" style="${E.tab === x[0] ? '' : 'background:transparent'}" data-a="petab" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>
 <span class="small muted" style="margin-top:-4px">${E.tab === 'avatar' ? 'Choisis la carte qui sera ta photo de profil.' : 'Choisis jusqu\'à 3 cartes à exposer, dans l\'ordre.'}</span>
 ${owned.length ? `<div class="grid3 wide">${grid}</div>` : '<p class="muted">Ouvre des boosters pour avoir des cartes à montrer.</p>'}
-<button class="btn btn-red full" style="position:sticky;bottom:0;margin-top:auto" data-a="pesave" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Enregistrement…' : 'Enregistrer'}</button>
+<button class="btn btn-red full" style="position:sticky;bottom:0;margin-top:auto;z-index:5" data-a="pesave" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Enregistrement…' : 'Enregistrer'}</button>
 </div></div>`;
 }
 
@@ -748,7 +748,7 @@ ${budgetBar(sel)}<span class="small muted">Combos : ${comboSummary(sel)}</span>
 <div class="row" style="gap:8px"><button class="chip" data-a="setauto">✨ Setlist auto</button><button class="chip" data-a="setclear">Vider</button>${SE.theme ? `<span class="small muted" style="align-self:center">${SE.theme.t === 'mix' ? 'Setlist équilibrée' : 'Thème : ' + esc(SE.theme.t === 'dep' ? (/^\d/.test(SE.theme.v) ? 'le ' + SE.theme.v : SE.theme.v) : SE.theme.v)} · réappuie pour une autre</span>` : ''}</div>
 <div class="chips">${modes}</div><div class="chips">${chips}</div></div>
 <div class="scroll" style="padding-top:4px;padding-bottom:90px;gap:0"><div class="grid3 wide">${grid}</div>${owned.length ? '' : '<p class="muted small" style="text-align:center;margin-top:30px">Aucune carte dans ce filtre.</p>'}</div>
-<div style="position:absolute;left:0;right:0;bottom:0;padding:14px 16px 12px;background:linear-gradient(to bottom,rgba(18,18,18,0),#121212 40%)"><button class="btn full ${sel.length >= 5 ? 'btn-red' : 'btn-off'}" data-a="setsave" ${sel.length >= 5 ? '' : 'disabled'}>${sel.length >= 5 ? 'Enregistrer (' + sel.length + ' cartes)' : 'Choisis au moins 5 cartes'}</button></div>
+<div style="position:absolute;left:0;right:0;bottom:0;z-index:5;padding:14px 16px 12px;background:linear-gradient(to bottom,rgba(18,18,18,0),#121212 40%)"><button class="btn full ${sel.length >= 5 ? 'btn-red' : 'btn-off'}" data-a="setsave" ${sel.length >= 5 ? '' : 'disabled'}>${sel.length >= 5 ? 'Enregistrer (' + sel.length + ' cartes)' : 'Choisis au moins 5 cartes'}</button></div>
 </div>`;
 }
 // ---------- Règles de la tournée (s'ouvrent seules la 1re fois, puis via le bouton « ? ») ----------
