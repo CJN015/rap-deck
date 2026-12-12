@@ -164,7 +164,7 @@ function viewHome() {
   const streakTxt = filled === 7 ? 'Booster bonus gagné' : `Booster bonus dans ${left} j`;
   const hero = opened
     ? `<span class="small" style="color:#FFB3AA;font-weight:600">Prochain booster dans</span><span class="countdown" id="cd">${fmtLeft(parisSecondsLeft())}</span><span class="small" style="color:#D9C2BF">Reviens demain pour garder ta série.</span>`
-    : `<span class="small" style="color:#FFB3AA;font-weight:600">Disponible</span><span style="font-size:22px;font-weight:800;line-height:1.1">Booster du jour</span><span class="small" style="color:#D9C2BF">5 cartes, dont 1 Rare ou mieux.</span><button class="btn btn-white btn-sm" style="align-self:flex-start;margin-top:6px;height:40px;font-weight:800;font-size:15px" data-a="open" data-v="daily">Ouvrir</button>`;
+    : `<span class="small" style="color:#FFB3AA;font-weight:600">Disponible</span><span style="font-size:22px;font-weight:800;line-height:1.1">Booster du jour</span><span class="small" style="color:#D9C2BF">5 cartes, dont 1 Rare ou mieux. <button class="oddlink" data-a="odds">Voir les taux</button></span><button class="btn btn-white btn-sm" style="align-self:flex-start;margin-top:6px;height:40px;font-weight:800;font-size:15px" data-a="open" data-v="daily">Ouvrir</button>`;
   const recent = S.recent.length
     ? `<div class="grid3">${S.recent.map(n => cardMini(BY[n], { tag: 'button', attrs: `data-a="detail" data-v="${n}"` })).join('')}</div>`
     : `<p class="muted small" style="margin:0">Ouvre ton premier booster pour commencer ta collection.</p>`;
@@ -179,7 +179,7 @@ ${questsBlock()}
 <button class="tile gtile" data-a="nav" data-v="games"><span class="playc">${IC.play}</span><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:17px;font-weight:800">Jeux</span><span class="small muted">Record : manche ${p.record}</span><span class="small muted">${runPtsToday()}/100 pts aujourd'hui</span></span></button>
 <button class="tile gtile" data-a="nav" data-v="collection"><span style="font-family:Anton,sans-serif;font-size:30px;line-height:40px">${owned}<span style="font-size:18px;color:#6A6A6A">/51</span></span><span style="display:flex;flex-direction:column;gap:6px;width:100%"><span style="font-size:17px;font-weight:800">Collection</span><span class="bar" style="height:4px"><i style="width:${Math.round(owned / 51 * 100)}%"></i></span></span></button>
 </div>
-<div class="tile buyrow"><span class="packicon" aria-hidden="true"></span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:700">Booster supplémentaire</span><span class="small muted">100 pts · 5 cartes</span></span><button class="btn btn-sm ${p.points >= 100 ? 'btn-red' : 'btn-off'}" data-a="open" data-v="buy" ${p.points >= 100 ? '' : 'disabled'}>Acheter</button></div>
+<div class="tile buyrow"><span class="packicon" aria-hidden="true"></span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:700">Booster supplémentaire</span><span class="small muted">100 pts · 5 cartes · <button class="oddlink" data-a="odds">taux</button></span></span><button class="btn btn-sm ${p.points >= 100 ? 'btn-red' : 'btn-off'}" data-a="open" data-v="buy" ${p.points >= 100 ? '' : 'disabled'}>Acheter</button></div>
 <div style="display:flex;flex-direction:column;gap:12px"><span class="h2">Dernières cartes</span>${recent}</div>
 </div>${detailOverlay()}${sheet()}</div>`;
 }
@@ -272,6 +272,25 @@ ${profileCard(isMe ? myStats() : r, isMe)}
 <span class="h2">Collection</span>
 ${counts ? `${hidden ? `<p class="small muted" style="margin:0">🔒 ${hidden} carte${hidden > 1 ? 's' : ''} que tu n'as pas encore : trouve-les en booster pour les découvrir.</p>` : ''}<div class="grid3 wide">${grid}</div>` : '<p class="muted">Chargement…</p>'}
 </div></div>`;
+}
+
+// ---------- taux des boosters (identiques à ceux du serveur) ----------
+const ODDS = { normal: { C: 64, R: 27, E: 8, L: 0.8, S: 0.2 }, last: { C: 0, R: 75, E: 21, L: 3.3, S: 0.7 } };
+const CONVERT = { C: 5, R: 10, E: 25, L: 60, S: 100 };
+function oddsSheet() {
+  if (!S.odds) return '';
+  const pct = (v) => v ? String(v).replace('.', ',') + ' %' : '—';
+  const atLeast = (r) => 1 - Math.pow(1 - ODDS.normal[r] / 100, 4) * (1 - ODDS.last[r] / 100);
+  const oneIn = (r) => { const p = atLeast(r); return p >= 0.3 ? Math.round(p * 100) + ' %' : '1 sur ' + Math.round(1 / p); };
+  const nb = (r) => CARDS.filter(c => c.r === r).length;
+  const rows = ['S', 'L', 'E', 'R', 'C'].map(r => `<tr><td><span class="odot" style="background:${TH[r].accent}"></span>${RNAME[r]} <span class="muted">(${nb(r)})</span></td><td>${pct(ODDS.normal[r])}</td><td>${pct(ODDS.last[r])}</td><td>${r === 'C' ? '—' : oneIn(r)}</td></tr>`).join('');
+  return `<div class="sheet" data-a="oddsclose" style="z-index:60"><div data-stop="1" style="gap:12px">
+<span class="h2">Taux des boosters</span>
+<span class="small muted">Chaque booster contient 5 cartes. La 5ᵉ est toujours une Rare ou mieux. Mêmes taux pour le booster du jour, les boosters bonus et ceux achetés.</span>
+<table class="odds"><thead><tr><th>Rareté</th><th>Cartes 1 à 4</th><th>5ᵉ carte</th><th>Par booster*</th></tr></thead><tbody>${rows}</tbody></table>
+<span class="small muted">* Chance d'en avoir au moins une dans un booster. Entre parenthèses : le nombre de cartes de cette rareté dans la Série 1. Une carte est tirée au hasard parmi celles de la rareté obtenue.</span>
+<span class="small muted">Doublons convertis : Commune ${CONVERT.C} · Rare ${CONVERT.R} · Épique ${CONVERT.E} · Légendaire ${CONVERT.L} · Secrète ${CONVERT.S} pts. Le pack de bienvenue contient 5 Communes différentes.</span>
+<button class="btn btn-ghost full" data-a="oddsclose">Fermer</button></div></div>`;
 }
 
 // ---------- signaler un bug ----------
@@ -1032,7 +1051,7 @@ function render() {
   else if (S.view === 'setlist') html = viewSetlist() + nav();
   else if (['bt', 'pf', 'ps'].includes(S.view)) html = (G ? viewGame() : viewGames()) + nav();
   else if (S.view === 'booster') html = viewBooster();
-  html += tourOverlay() + bugSheet();
+  html += tourOverlay() + bugSheet() + oddsSheet();
   if (S.toast) html += `<div class="toast" data-id="${S.toast.id}">${esc(S.toast.msg)}</div>`;
   // garde la position de défilement sur un même écran
   const sc = $app.querySelector('.scroll'), top = sc && lastView === S.view ? sc.scrollTop : 0;
@@ -1073,6 +1092,8 @@ const A = {
   authmode: (v) => { S.authMode = v; S.authErr = ''; render(); },
   qclaim: async (code) => { if (S.busy) return; S.busy = true; try { const g = await api.claimQuest(code); await refresh(); sfx.coins(); S.busy = false; toast('Quête terminée : +' + g + ' pts'); } catch (e) { S.busy = false; toast(niceError(e)); } },
   qchest: async () => { if (S.busy) return; S.busy = true; try { await api.claimChest(); await refresh(); sfx.bonus(); S.busy = false; toast('Booster bonus gagné !'); } catch (e) { S.busy = false; toast(niceError(e)); } },
+  odds: () => { S.odds = true; render(); },
+  oddsclose: () => { S.odds = false; render(); },
   bugopen: () => { S.sheet = false; S.bug = true; render(); setTimeout(() => { const t = document.getElementById('bugtxt'); if (t) t.focus(); }, 50); },
   bugclose: () => { S.bug = false; render(); },
   bugsend: async () => {

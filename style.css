@@ -408,3 +408,11 @@ button.mini{cursor:pointer;font:inherit;color:inherit;text-align:left;transition
 textarea.finput{font-family:inherit;font-size:15px;color:#fff}
 /* les éléments internes des cartes (z-index:1) restent dans leur carte et ne passent plus par-dessus les boutons */
 .mini,.hcard,.rcard,.locked,.card{isolation:isolate}
+/* ---- taux des boosters ---- */
+.oddlink{border:0;background:none;padding:0;color:inherit;font:inherit;text-decoration:underline;cursor:pointer;opacity:.9}
+.odds{width:100%;border-collapse:collapse;font-size:13px}
+.odds th{font-size:11px;font-weight:700;color:var(--t2);text-align:right;padding:0 4px 8px}
+.odds th:first-child,.odds td:first-child{text-align:left}
+.odds td{padding:9px 4px;text-align:right;border-top:1px solid var(--s2);font-weight:600;white-space:nowrap}
+.odds td:last-child{color:#fff;font-weight:800}
+.odot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:0}
