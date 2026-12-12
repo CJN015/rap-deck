@@ -430,3 +430,59 @@ begin
 end $$;
 revoke all on function public.save_setlist(text[]) from public, anon;
 grant execute on function public.save_setlist(text[]) to authenticated;
+
+-- 16. Profil joueur : photo de profil (une carte possédée), vitrine de 3 cartes, bio courte
+alter table public.profiles add column if not exists avatar text;
+alter table public.profiles add column if not exists showcase text[];
+alter table public.profiles add column if not exists bio text;
+
+create or replace function public.save_profile(p_avatar text, p_showcase text[], p_bio text) returns void
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); sc text[]; b text;
+begin
+  if uid is null then raise exception 'non_connecte'; end if;
+  if p_avatar is not null and not exists (select 1 from public.collection where user_id = uid and card_num = p_avatar) then
+    raise exception 'carte_non_possedee';
+  end if;
+  select coalesce(array_agg(distinct x), '{}') into sc from unnest(coalesce(p_showcase, '{}')) x;
+  if cardinality(sc) > 3 then raise exception 'vitrine_trop'; end if;
+  if exists (select 1 from unnest(sc) x where not exists (select 1 from public.collection where user_id = uid and card_num = x)) then
+    raise exception 'carte_non_possedee';
+  end if;
+  b := nullif(btrim(regexp_replace(coalesce(p_bio, ''), '[[:cntrl:]]', '', 'g')), '');
+  if char_length(b) > 40 then raise exception 'bio_trop_longue'; end if;
+  -- garde l'ordre choisi par le joueur pour la vitrine
+  update public.profiles set avatar = p_avatar,
+    showcase = (select coalesce(array_agg(x order by o), '{}') from (select x, min(o) o from unnest(coalesce(p_showcase, '{}')) with ordinality t(x, o) group by x) s),
+    bio = b
+  where id = uid;
+end $$;
+revoke all on function public.save_profile(text, text[], text) from public, anon;
+grant execute on function public.save_profile(text, text[], text) to authenticated;
+
+drop function if exists public.leaderboard();
+create or replace function public.leaderboard() returns table (id uuid, pseudo text, record int, streak int, cards int, top_cards int, bt_best int, pf_best int, ps_best int, avatar text, bio text, showcase text[], ach int)
+language sql stable security definer set search_path = public as $$
+  select p.id, p.pseudo, p.record,
+    case when p.last_daily >= (now() at time zone 'Europe/Paris')::date - 1 then p.streak else 0 end,
+    (select count(*) from public.collection c where c.user_id = p.id)::int,
+    (select count(*) from public.collection c join public.cards k on k.num = c.card_num
+       where c.user_id = p.id and k.rarity in ('E', 'L', 'S'))::int,
+    p.bt_best, p.pf_best, p.ps_best, p.avatar, p.bio, p.showcase,
+    (select count(*) from public.achievements_claimed a where a.user_id = p.id)::int
+  from public.profiles p;
+$$;
+revoke all on function public.leaderboard() from public, anon;
+grant execute on function public.leaderboard() to authenticated;
+
+drop function if exists public.my_friends();
+create or replace function public.my_friends() returns table (id uuid, pseudo text, status text, incoming boolean, avatar text)
+language sql stable security definer set search_path = public as $$
+  select case when f.requester = auth.uid() then f.addressee else f.requester end,
+         p.pseudo, f.status, f.addressee = auth.uid(), p.avatar
+  from public.friendships f
+  join public.profiles p on p.id = case when f.requester = auth.uid() then f.addressee else f.requester end
+  where auth.uid() in (f.requester, f.addressee);
+$$;
+revoke all on function public.my_friends() from public, anon;
+grant execute on function public.my_friends() to authenticated;

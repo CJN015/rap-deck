@@ -12,6 +12,9 @@ const ERR = {
   deja_obtenu: "Succès déjà récupéré.",
   pas_encore: "Ce succès n'est pas encore débloqué.",
   setlist_invalide: "Setlist invalide.",
+  carte_non_possedee: "Tu ne possèdes pas cette carte.",
+  vitrine_trop: "3 cartes maximum dans la vitrine.",
+  bio_trop_longue: "40 caractères maximum pour la bio.",
   budget_depasse: "Budget de 750 dépassé.",
   deja_recu: "Tu as déjà reçu ton pack de bienvenue.",
   pas_de_bonus: "Tu n'as pas de booster bonus.",
@@ -70,6 +73,7 @@ function realApi() {
     async achievements() { await ready; const { data: u } = await sb.auth.getUser(); const { data, error } = await sb.from('achievements_claimed').select('code').eq('user_id', u.user.id); if (error) throw error; return data.map(x => x.code); },
     claim: (code) => rpc('claim_achievement', { code }),
     saveSetlist: (cards) => rpc('save_setlist', { cards }),
+    saveProfile: (avatar, showcase, bio) => rpc('save_profile', { p_avatar: avatar || null, p_showcase: showcase || [], p_bio: bio || null }),
     friends: () => rpc('my_friends'),
     friendRequest: (target) => rpc('friend_request', { target }),
     friendRespond: (other, accept) => rpc('friend_respond', { other, accept }),
@@ -100,7 +104,7 @@ function demoApi() {
     async leaderboard() {
       const p = mem.profile, today = parisDay(), n = Object.keys(mem.coll);
       const top = n.filter(k => ['E', 'L', 'S'].includes(CARDS.find(c => c.num === k).r)).length;
-      return wait([{ id: 'demo', pseudo: p.pseudo, record: p.record, streak: (p.last_daily === today || p.last_daily === prevDay(today)) ? p.streak : 0, cards: n.length, top_cards: top, bt_best: p.bt_best || 0, pf_best: p.pf_best || 0, ps_best: p.ps_best || 0 }]);
+      return wait([{ id: 'demo', pseudo: p.pseudo, record: p.record, streak: (p.last_daily === today || p.last_daily === prevDay(today)) ? p.streak : 0, cards: n.length, top_cards: top, bt_best: p.bt_best || 0, pf_best: p.pf_best || 0, ps_best: p.ps_best || 0, avatar: p.avatar || null, bio: p.bio || null, showcase: p.showcase || [], ach: (mem.claimed || []).length }, { id: 'a', pseudo: 'Nassim94', record: 9, streak: 3, cards: 31, top_cards: 6, bt_best: 1200, pf_best: 900, ps_best: 7, avatar: '003', bio: 'Le 94 avant tout', showcase: ['003', '001', '002'], ach: 9 }]);
     },
     async submitGame(game, score, correct) {
       const p = mem.profile, today = parisDay();
@@ -112,8 +116,9 @@ function demoApi() {
     },
     async achievements() { return wait(mem.claimed || []); },
     async saveSetlist(cards) { mem.profile.setlist = cards; save(); return wait(null); },
+    async saveProfile(avatar, showcase, bio) { const b = (bio || '').trim(); if (b.length > 40) throw new Error('bio_trop_longue'); if ((showcase || []).length > 3) throw new Error('vitrine_trop'); Object.assign(mem.profile, { avatar: avatar || null, showcase: showcase || [], bio: b || null }); save(); return wait(null); },
     async claim(code) { const { ACHIEVEMENTS } = await import('./achievements.js'); const A = ACHIEVEMENTS.find(x => x.code === code); mem.claimed = (mem.claimed || []).concat([code]); mem.profile.points += A.reward; save(); return wait(A.reward); },
-    async friends() { return wait([{ id: 'a', pseudo: 'Nassim94', status: 'accepted', incoming: false }, { id: 'b', pseudo: 'Yanis', status: 'pending', incoming: true }]); },
+    async friends() { return wait([{ id: 'a', pseudo: 'Nassim94', status: 'accepted', incoming: false, avatar: '003' }, { id: 'b', pseudo: 'Yanis', status: 'pending', incoming: true }]); },
     async friendRequest(t) { if (t.toLowerCase() === mem.profile.pseudo.toLowerCase()) throw new Error('soi_meme'); throw new Error('pseudo_introuvable'); },
     async friendRespond() { return wait(null); },
     async friendRemove() { return wait(null); },

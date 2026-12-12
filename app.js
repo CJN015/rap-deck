@@ -79,7 +79,8 @@ async function refresh() {
   S.recent = rows.slice().sort((a, b) => (b.last_at || '').localeCompare(a.last_at || '')).slice(0, 3).map(r => r.card_num);
 }
 function toast(msg) { S.toast = { msg, id: Date.now() }; render(); setTimeout(() => { if (S.toast && Date.now() - S.toast.id >= 2100) { S.toast = null; render(); } }, 2200); }
-function go(view) { if (!['bt', 'pf', 'ps'].includes(view)) stopGame(); S.view = view; S.sheet = false; col.detail = null; render(); const sc = $app.querySelector('.scroll'); if (sc) sc.scrollTop = 0; }
+function readBio() { const el = document.getElementById('pbio'); if (el && S.pedit) S.pedit.bio = el.value.slice(0, 40); }
+function go(view) { if (!['bt', 'pf', 'ps'].includes(view)) stopGame(); if (view !== 'profile') S.pedit = null; S.view = view; S.sheet = false; col.detail = null; render(); const sc = $app.querySelector('.scroll'); if (sc) sc.scrollTop = 0; }
 
 // ================= écrans =================
 function achProgress(a) {
@@ -152,7 +153,7 @@ function viewHome() {
     ? `<div class="grid3">${S.recent.map(n => cardMini(BY[n], { tag: 'button', attrs: `data-a="detail" data-v="${n}"` })).join('')}</div>`
     : `<p class="muted small" style="margin:0">Ouvre ton premier booster pour commencer ta collection.</p>`;
   return `<div class="screen"><div class="scroll">
-<div class="between"><div class="row" style="gap:10px"><button class="avatar" data-a="sheet" aria-label="Mon compte">${esc(p.pseudo.charAt(0))}</button><span style="font-size:26px;font-weight:800;letter-spacing:-.5px">${greet}</span></div><div class="row" style="gap:8px"><button data-a="mute" aria-label="${isMuted() ? 'Activer le son' : 'Couper le son'}" style="width:34px;height:34px;border-radius:50%;border:0;background:rgba(0,0,0,.35);color:#fff;display:flex;align-items:center;justify-content:center">${isMuted() ? '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>' : '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>'}</button><span class="pill">${p.points} pts</span></div></div>
+<div class="between"><div class="row" style="gap:10px"><button class="avbtn" data-a="sheet" aria-label="Mon compte">${av(p.pseudo, p.avatar, { cls: 'avatar', me: true })}</button><span style="font-size:26px;font-weight:800;letter-spacing:-.5px">${greet}</span></div><div class="row" style="gap:8px"><button data-a="mute" aria-label="${isMuted() ? 'Activer le son' : 'Couper le son'}" style="width:34px;height:34px;border-radius:50%;border:0;background:rgba(0,0,0,.35);color:#fff;display:flex;align-items:center;justify-content:center">${isMuted() ? '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>' : '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>'}</button><span class="pill">${p.points} pts</span></div></div>
 ${p.welcome_done === false ? `<div class="hero" style="background:linear-gradient(135deg,#E63322,#7A1F17 75%)"><div style="flex:1;display:flex;flex-direction:column;gap:6px"><span class="small" style="color:#FFE1DC;font-weight:700">Bienvenue ${esc(p.pseudo)} !</span><span style="font-size:22px;font-weight:800;line-height:1.1">Pack de bienvenue</span><span class="small" style="color:#FFE1DC">5 Communes différentes offertes pour démarrer ta collection et jouer au Run.</span><button class="btn btn-white btn-sm" style="align-self:flex-start;margin-top:6px;height:40px;font-weight:800;font-size:15px" data-a="open" data-v="welcome">Ouvrir</button></div></div>` : ''}
 <div class="hero"><div class="minipack" aria-hidden="true"><div class="band"></div><div class="lg"><b>RAP</b><b>DECK</b></div><div class="ft"></div></div><div style="flex:1;display:flex;flex-direction:column;gap:6px">${hero}</div></div>
 ${p.bonus_boosters > 0 ? `<div class="tile buyrow" style="background:#3A1410"><span class="packicon" aria-hidden="true"></span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:700">Booster bonus${p.bonus_boosters > 1 ? ' ×' + p.bonus_boosters : ''}</span><span class="small muted">Gagné grâce à ta série de 7 jours</span></span><button class="btn btn-red btn-sm" data-a="open" data-v="bonus">Ouvrir</button></div>` : ''}
@@ -167,7 +168,7 @@ ${p.bonus_boosters > 0 ? `<div class="tile buyrow" style="background:#3A1410"><s
 }
 function sheet() {
   if (!S.sheet) return '';
-  return `<div class="sheet" data-a="closesheet"><div data-stop="1"><span class="h2">${esc(S.profile.pseudo)}</span><span class="small muted">Record : manche ${S.profile.record} · ${Object.keys(S.counts).length}/51 cartes</span><button class="btn btn-ghost full" data-a="nav" data-v="friends">Mes amis${pendingIn() ? ' (' + pendingIn() + ' demande' + (pendingIn() > 1 ? 's' : '') + ')' : ''}</button><button class="btn btn-ghost full" data-a="mute">${isMuted() ? 'Son coupé · activer' : 'Son activé · couper'}</button><button class="btn btn-ghost full" data-a="logout">Se déconnecter</button><button class="btn full" style="background:none;color:var(--t2)" data-a="closesheet">Fermer</button></div></div>`;
+  return `<div class="sheet" data-a="closesheet"><div data-stop="1"><span class="h2">${esc(S.profile.pseudo)}</span><span class="small muted">Record : manche ${S.profile.record} · ${Object.keys(S.counts).length}/51 cartes</span><button class="btn btn-red full" data-a="nav" data-v="profile">Mon profil</button><button class="btn btn-ghost full" data-a="nav" data-v="friends">Mes amis${pendingIn() ? ' (' + pendingIn() + ' demande' + (pendingIn() > 1 ? 's' : '') + ')' : ''}</button><button class="btn btn-ghost full" data-a="mute">${isMuted() ? 'Son coupé · activer' : 'Son activé · couper'}</button><button class="btn btn-ghost full" data-a="logout">Se déconnecter</button><button class="btn full" style="background:none;color:var(--t2)" data-a="closesheet">Fermer</button></div></div>`;
 }
 
 // ---------- collection ----------
@@ -230,8 +231,8 @@ function viewRank() {
     rows.forEach((r, i) => { const v = T[2](r); if (v !== prev) { rank = i + 1; prev = v; } r._rank = rank; });
     const mine = rows.find(r => r.id === LB.me), total = rows.length;
     if (LB.scope === 'all' && rows.length > 100) rows = rows.slice(0, 100).concat(mine && mine._rank > 100 ? [mine] : []);
-    const pod = [rows[1], rows[0], rows[2]].map((r, i) => r ? `<button class="${['p2', 'p1', 'p3'][i]}" data-a="lbplayer" data-v="${r.id}" style="border:0;background:none;color:#fff;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;padding:0"><span class="lbav" style="${r.id === LB.me ? 'background:var(--red)' : ''}">${esc(r.pseudo.charAt(0))}</span><span class="nm">${esc(r.pseudo)}${r.id === LB.me ? ' (toi)' : ''}</span><span class="small muted">${T[3](r)}</span><span class="step" style="height:${[56, 78, 40][i]}px">${r._rank}</span></button>` : '<div></div>').join('');
-    const list = rows.slice(3).map(r => `<button class="lbrow ${r.id === LB.me ? 'me' : ''}" data-a="lbplayer" data-v="${r.id}"><span class="lbrank">${r._rank}</span><span class="lbav">${esc(r.pseudo.charAt(0))}</span><span style="flex:1;display:flex;flex-direction:column;min-width:0"><span style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.pseudo)}${r.id === LB.me ? ' (toi)' : ''}</span><span class="small muted">${r.cards}/51 cartes · record manche ${r.record}</span></span><span class="lbval">${LB.tab === 'run' ? r.record : LB.tab === 'coll' ? r.cards : LB.tab === 'streak' ? r.streak : (r[LB.tab + '_best'] || 0)}</span></button>`).join('');
+    const pod = [rows[1], rows[0], rows[2]].map((r, i) => r ? `<button class="${['p2', 'p1', 'p3'][i]}" data-a="lbplayer" data-v="${r.id}" style="border:0;background:none;color:#fff;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;padding:0">${av(r.pseudo, r.avatar, { me: r.id === LB.me, ring: false, style: !r.avatar && r.id === LB.me ? 'background:var(--red)' : '' })}<span class="nm">${esc(r.pseudo)}${r.id === LB.me ? ' (toi)' : ''}</span><span class="small muted">${T[3](r)}</span><span class="step" style="height:${[56, 78, 40][i]}px">${r._rank}</span></button>` : '<div></div>').join('');
+    const list = rows.slice(3).map(r => `<button class="lbrow ${r.id === LB.me ? 'me' : ''}" data-a="lbplayer" data-v="${r.id}"><span class="lbrank">${r._rank}</span>${av(r.pseudo, r.avatar, { me: r.id === LB.me })}<span style="flex:1;display:flex;flex-direction:column;min-width:0"><span style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.pseudo)}${r.id === LB.me ? ' (toi)' : ''}</span><span class="small muted">${r.cards}/51 cartes · record manche ${r.record}</span></span><span class="lbval">${LB.tab === 'run' ? r.record : LB.tab === 'coll' ? r.cards : LB.tab === 'streak' ? r.streak : (r[LB.tab + '_best'] || 0)}</span></button>`).join('');
     body = `${mine ? `<div class="tile between" style="background:rgba(230,51,34,.16)"><span style="font-weight:700">Ta place</span><span style="font-family:Anton,sans-serif;font-size:24px">${mine._rank}<span style="font-size:15px;color:var(--t2)">${mine._rank === 1 ? 'er' : 'e'} / ${total}</span></span></div>` : ''}
 <div class="podium">${pod}</div>
 ${rows.length > 3 ? `<div style="display:flex;flex-direction:column;gap:2px">${list}</div>` : rows.length < 2 ? (LB.scope === 'friends' ? '<div style="text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center"><p class="muted small" style="margin:0">Ajoute tes potes avec leur pseudo pour vous comparer.</p><button class="btn btn-red btn-sm" data-a="nav" data-v="friends">Ajouter des amis</button></div>' : '<p class="muted small" style="margin:0;text-align:center">Envoie le lien du site à tes potes pour remplir le classement.</p>') : ''}`;
@@ -243,16 +244,73 @@ ${rows.length > 3 ? `<div style="display:flex;flex-direction:column;gap:2px">${l
 }
 function viewPlayer() {
   if (!LB.player) return '';
-  const r = (LB.rows || []).find(x => x.id === LB.player) || { pseudo: '?' };
+  const r = (LB.rows || []).find(x => x.id === LB.player) || { pseudo: '?' }, isMe = r.id === LB.me;
   const counts = LB.cards ? Object.fromEntries(LB.cards.map(x => [x.card_num, x.qty])) : null;
   // Cartes qu'il a et que tu n'as pas : on ne montre que la rareté (ni nom ni photo, même dans le code de la page)
-  const mine = S.counts || {}, hidden = counts ? CARDS.filter(c => counts[c.num] && !mine[c.num]).length : 0;
-  const grid = counts ? CARDS.map(c => !counts[c.num] ? `<div class="locked" style="opacity:.45"><b>?</b><span>${c.num}</span></div>`
-    : mine[c.num] ? cardMini(c)
-    : `<div class="locked censor r${c.r}" style="background:${TH[c.r].mini};border-color:${TH[c.r].accent}" aria-label="Carte ${RNAME[c.r]} que tu n'as pas"><b style="color:${TH[c.r].accent}">?</b><span style="color:${TH[c.r].accent};font-weight:800">${RNAME[c.r]}</span></div>`).join('') : '';
+  const mine = S.counts || {}, hidden = counts && !isMe ? CARDS.filter(c => counts[c.num] && !mine[c.num]).length : 0;
+  const grid = counts ? CARDS.map(c => !counts[c.num] ? `<div class="locked" style="opacity:.45"><b>?</b><span>${c.num}</span></div>` : mine[c.num] ? cardMini(c) : censorTile(c)).join('') : '';
   return `<div class="screen" style="position:absolute;inset:0;z-index:35;animation:fade .2s"><div class="scroll">
-<div class="between"><div style="display:flex;align-items:center;gap:12px;min-width:0"><span class="lbav" style="width:48px;height:48px;border-radius:50%;background:var(--red);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;text-transform:uppercase">${esc(r.pseudo.charAt(0))}</span><span style="display:flex;flex-direction:column;min-width:0"><span style="font-size:24px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.pseudo)}</span><span class="small muted">${r.cards != null ? r.cards + '/51 cartes · record manche ' + r.record + ' · série ' + r.streak + ' j' : ''}</span></span></div><button class="btn btn-ghost btn-sm" data-a="lbclose">Fermer</button></div>
+<div class="between"><span class="small muted">${isMe ? 'Ton profil' : 'Profil'}</span><button class="btn btn-ghost btn-sm" data-a="lbclose">Fermer</button></div>
+${profileCard(isMe ? myStats() : r, isMe)}
+<span class="h2">Collection</span>
 ${counts ? `${hidden ? `<p class="small muted" style="margin:0">🔒 ${hidden} carte${hidden > 1 ? 's' : ''} que tu n'as pas encore : trouve-les en booster pour les découvrir.</p>` : ''}<div class="grid3 wide">${grid}</div>` : '<p class="muted">Chargement…</p>'}
+</div></div>`;
+}
+
+// ---------- profil joueur ----------
+// Photo de profil = une carte. Si c'est une carte que tu n'as pas, on ne montre que sa rareté.
+function av(pseudo, num, { cls = 'lbav', style = '', me = false, ring = true, big = false } = {}) {
+  const c = num && BY[num], own = c && (me || (S.counts || {})[num]);
+  if (!c) return `<span class="${cls}" style="${style}">${esc((pseudo || '?').charAt(0))}</span>`;
+  const t = TH[c.r], rg = ring ? `box-shadow:0 0 0 2px ${t.accent};` : '';
+  if (!own) return `<span class="${cls}" style="background:${t.mini};color:${t.accent};${rg}${style}" aria-label="Carte ${RNAME[c.r]}">?</span>`;
+  const src = photoSrc(c, big);
+  return `<span class="${cls} avimg" style="background:${t.mini};${rg}${style}">${src ? `<img src="${src}" alt="" loading="lazy" onerror="if(!this.dataset.f){this.dataset.f=1;this.src='photos/'+this.src.split('/').pop()}else{this.remove()}">` : esc(pseudo.charAt(0))}</span>`;
+}
+const censorTile = (c) => `<div class="locked censor r${c.r}" style="background:${TH[c.r].mini};border-color:${TH[c.r].accent}" aria-label="Carte ${RNAME[c.r]} que tu n'as pas"><b style="color:${TH[c.r].accent}">?</b><span style="color:${TH[c.r].accent};font-weight:800">${RNAME[c.r]}</span></div>`;
+function myStats() {
+  const p = S.profile || {};
+  return { pseudo: p.pseudo, avatar: p.avatar, bio: p.bio, showcase: p.showcase || [], record: p.record || 1, streak: streakInfo().streak, cards: Object.keys(S.counts || {}).length,
+    bt_best: p.bt_best || 0, pf_best: p.pf_best || 0, ps_best: p.ps_best || 0, ach: ACHIEVEMENTS.filter(a => achProgress(a).claimed).length };
+}
+function profileCard(p, me) {
+  const st = (ic, v, l) => `<div class="pstat"><span class="psi">${ic}</span><b>${v}</b><span>${l}</span></div>`;
+  const sc = (p.showcase || []).filter(n => BY[n]);
+  // Vitrine : 3 socles sous des projecteurs, la carte du milieu en avant ; reflets selon la rareté, cartes qui flottent et s'inclinent au doigt
+  const order = [1, 0, 2];
+  const slots = [0, 1, 2].map(i => {
+    const n = sc[order[i]], pos = ['left', 'center', 'right'][i], d = 'animation-delay:' + (0.12 * order[i]) + 's';
+    if (!n) return `<div class="vslot ${pos} empty" style="${d}">${me ? `<button class="locked pslot" data-a="pedit" data-v="vitrine"><b>+</b><span>Ajouter</span></button>` : '<div class="locked pslot" style="opacity:.35"><b>·</b></div>'}<i class="vbase"></i></div>`;
+    const c = BY[n], seen = me || (S.counts || {})[n];
+    return `<div class="vslot ${pos} r${seen ? c.r : 'X'}" style="--ac:${TH[c.r].accent};${d}"><i class="vbeam"></i><div class="vcard" style="animation-delay:${-0.9 * i}s">${seen ? cardMini(c, { cls: 'showc' }) : censorTile(c)}${seen && 'SLE'.includes(c.r) ? '<i class="vholo"></i>' : ''}</div><i class="vshadow" style="animation-delay:${-0.9 * i}s"></i><i class="vbase"></i></div>`;
+  }).join('');
+  return `<div class="phead">${av(p.pseudo, p.avatar, { cls: 'pav', me, big: true })}<div style="display:flex;flex-direction:column;gap:4px;min-width:0;flex:1"><span class="pps">${esc(p.pseudo)}</span>${p.bio ? `<span class="pbio">« ${esc(p.bio)} »</span>` : me ? '<button data-a="pedit" data-v="avatar" class="pbio" style="border:0;background:none;padding:0;text-align:left;color:var(--t3)">Ajoute une bio…</button>' : ''}<span class="small muted">🏅 ${p.ach || 0} succès${p.record >= 16 ? ' · 🏆 Tournée gagnée' : ''}</span></div></div>
+<div class="pgrid">${st('🃏', (p.cards || 0) + '<small>/51</small>', 'cartes')}${st('🚌', p.record || 1, 'record manche')}${st('🔥', (p.streak || 0) + '<small> j</small>', 'série')}${st('🎧', p.bt_best || 0, 'blind test')}${st('💿', p.pf_best || 0, 'pochette')}${st('📈', p.ps_best || 0, 'plus streamé')}</div>
+<div style="display:flex;flex-direction:column;gap:10px"><span class="h2">Vitrine</span><div class="vitrine"><i class="vspot l"></i><i class="vspot r"></i>${slots}<i class="vfloor"></i></div></div>`;
+}
+function viewProfile() {
+  if (S.pedit) return viewProfileEdit();
+  return `<div class="screen"><div class="scroll">
+<div class="between"><h1 class="h1">Mon profil</h1><button class="btn btn-ghost btn-sm" data-a="pedit" data-v="avatar">Modifier</button></div>
+${profileCard(myStats(), true)}
+<div style="display:flex;flex-direction:column;gap:8px;margin-top:6px"><button class="btn btn-ghost full" data-a="nav" data-v="succes">Mes succès</button><button class="btn btn-ghost full" data-a="nav" data-v="friends">Mes amis</button></div>
+</div></div>`;
+}
+function viewProfileEdit() {
+  const E = S.pedit, owned = CARDS.filter(c => (S.counts || {})[c.num]).sort((a, b) => 'SLERC'.indexOf(a.r) - 'SLERC'.indexOf(b.r) || b.note - a.note);
+  const grid = owned.map(c => {
+    const on = E.tab === 'avatar' ? E.avatar === c.num : E.showcase.includes(c.num);
+    const badge = on ? `<span class="pebadge">${E.tab === 'avatar' ? '✓' : E.showcase.indexOf(c.num) + 1}</span>` : '';
+    return cardMini(c, { tag: 'button', cls: on ? 'pesel' : '', attrs: `data-a="pepick" data-v="${c.num}"`, badge });
+  }).join('');
+  return `<div class="screen"><div class="scroll">
+<div class="between"><h1 class="h1">Modifier</h1><button class="btn btn-ghost btn-sm" data-a="pecancel">Annuler</button></div>
+<div class="phead">${av(S.profile.pseudo, E.avatar, { cls: 'pav', me: true, big: true })}<div style="display:flex;flex-direction:column;gap:6px;flex:1;min-width:0"><span class="pps">${esc(S.profile.pseudo)}</span>
+<input id="pbio" class="finput" maxlength="40" placeholder="Ta bio (40 caractères)" value="${esc(E.bio || '')}" autocomplete="off"><span class="small muted" id="pbioc">${(E.bio || '').length}/40</span></div></div>
+<div class="row" style="gap:6px;background:var(--s1);border-radius:999px;padding:4px;align-self:flex-start">${[['avatar', 'Photo de profil'], ['vitrine', 'Vitrine · ' + E.showcase.length + '/3']].map(x => `<button class="chip ${E.tab === x[0] ? 'on' : ''}" style="${E.tab === x[0] ? '' : 'background:transparent'}" data-a="petab" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>
+<span class="small muted" style="margin-top:-4px">${E.tab === 'avatar' ? 'Choisis la carte qui sera ta photo de profil.' : 'Choisis jusqu\'à 3 cartes à exposer, dans l\'ordre.'}</span>
+${owned.length ? `<div class="grid3 wide">${grid}</div>` : '<p class="muted">Ouvre des boosters pour avoir des cartes à montrer.</p>'}
+<button class="btn btn-red full" style="position:sticky;bottom:0;margin-top:auto" data-a="pesave" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Enregistrement…' : 'Enregistrer'}</button>
 </div></div>`;
 }
 
@@ -281,7 +339,7 @@ ${groups.map(g => `<div style="display:flex;flex-direction:column;gap:10px"><spa
 function viewFriends() {
   const F = S.friends || [];
   const inc = F.filter(f => f.status === 'pending' && f.incoming), out = F.filter(f => f.status === 'pending' && !f.incoming), acc = F.filter(f => f.status === 'accepted');
-  const row = (f, btns) => `<div class="lbrow" style="cursor:default"><span class="lbav">${esc(f.pseudo.charAt(0))}</span><span style="flex:1;font-weight:800;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.pseudo)}</span>${btns}</div>`;
+  const row = (f, btns) => `<div class="lbrow" style="cursor:default">${av(f.pseudo, f.avatar)}<span style="flex:1;font-weight:800;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.pseudo)}</span>${btns}</div>`;
   return `<div class="screen"><div class="scroll">
 <div class="between"><h1 class="h1">Amis</h1><button class="btn btn-ghost btn-sm" data-a="nav" data-v="rank">Classement</button></div>
 <div style="display:flex;flex-direction:column;gap:8px"><span class="small muted">Ton pseudo : <b style="color:#fff">${esc(S.profile.pseudo)}</b> · donne-le à tes potes</span>
@@ -909,6 +967,7 @@ function render() {
   else if (S.view === 'games') html = viewGames() + nav();
   else if (S.view === 'friends') html = viewFriends() + nav();
   else if (S.view === 'succes') html = viewSucces() + nav();
+  else if (S.view === 'profile') html = viewProfile() + nav();
   else if (S.view === 'setlist') html = viewSetlist() + nav();
   else if (['bt', 'pf', 'ps'].includes(S.view)) html = (G ? viewGame() : viewGames()) + nav();
   else if (S.view === 'booster') html = viewBooster();
@@ -949,6 +1008,20 @@ const A = {
   lbclose: () => { LB.player = null; render(); },
   authmode: (v) => { S.authMode = v; S.authErr = ''; render(); },
   sheet: () => { S.sheet = true; render(); },
+  pedit: (tab) => { const p = S.profile; S.pedit = { avatar: p.avatar && S.counts[p.avatar] ? p.avatar : null, showcase: (p.showcase || []).filter(n => S.counts[n]), bio: p.bio || '', tab: tab || 'avatar' }; if (S.view !== 'profile') go('profile'); else render(); },
+  pecancel: () => { S.pedit = null; render(); },
+  petab: (t) => { readBio(); S.pedit.tab = t; render(); },
+  pepick: (n) => {
+    readBio(); const E = S.pedit;
+    if (E.tab === 'avatar') E.avatar = E.avatar === n ? null : n;
+    else { const i = E.showcase.indexOf(n); if (i >= 0) E.showcase.splice(i, 1); else if (E.showcase.length < 3) E.showcase.push(n); else { toast('3 cartes maximum : retire-en une d\'abord.'); return; } }
+    sfx.select(); render();
+  },
+  pesave: async () => {
+    if (S.busy) return; readBio(); const E = S.pedit; S.busy = true; render();
+    try { await api.saveProfile(E.avatar, E.showcase, E.bio.trim()); await refresh(); S.pedit = null; S.busy = false; sfx.bonus(); toast('Profil enregistré'); }
+    catch (e) { S.busy = false; toast(niceError(e)); }
+  },
   closesheet: () => { S.sheet = false; render(); },
   logout: async () => { await api.signOut(); RUN = null; B = null; LB.rows = null; LB.player = null; S.profile = null; S.authMode = 'login'; go('auth'); },
   open: (kind) => startBooster(kind),
@@ -1029,6 +1102,11 @@ const A = {
   quitno: () => { S.quit = false; render(); },
   quityes: () => finishRun(true),
 };
+const tilt = (e) => { const v = e.target.closest && e.target.closest('.vcard'); document.querySelectorAll('.vcard.tilt').forEach(x => { if (x !== v) { x.classList.remove('tilt'); x.style.removeProperty('--rx'); x.style.removeProperty('--ry'); } }); if (!v) return; const r = v.getBoundingClientRect(), px = (e.clientX - r.left) / r.width - 0.5, py = (e.clientY - r.top) / r.height - 0.5; v.classList.add('tilt'); v.style.setProperty('--ry', (px * 24).toFixed(1) + 'deg'); v.style.setProperty('--rx', (-py * 24).toFixed(1) + 'deg'); v.style.setProperty('--hx', ((px + 0.5) * 100).toFixed(0) + '%'); };
+$app.addEventListener('pointermove', tilt); $app.addEventListener('pointerdown', tilt);
+$app.addEventListener('pointerleave', () => document.querySelectorAll('.vcard.tilt').forEach(x => x.classList.remove('tilt')));
+$app.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') setTimeout(() => document.querySelectorAll('.vcard.tilt').forEach(x => x.classList.remove('tilt')), 600); });
+$app.addEventListener('input', (e) => { if (e.target.id === 'pbio') { const c = document.getElementById('pbioc'); if (c) c.textContent = e.target.value.length + '/40'; } });
 $app.addEventListener('click', (e) => {
   const t = e.target.closest('[data-a]');
   if (!t || t.disabled) return;
